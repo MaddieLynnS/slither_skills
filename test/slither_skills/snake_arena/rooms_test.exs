@@ -3,8 +3,10 @@ defmodule SlitherSkills.SnakeArena.RoomsTest do
 
   alias SlitherSkills.SnakeArena.Game
   alias SlitherSkills.SnakeArena.GameServer
+  alias SlitherSkills.SnakeArena.PlayerRegistry
   alias SlitherSkills.SnakeArena.PlayerSupervisor
   alias SlitherSkills.SnakeArena.Rooms
+  alias SlitherSkills.SnakeArena.Snake
 
   setup do
     room_id = {:rooms_test, make_ref()}
@@ -101,6 +103,74 @@ defmodule SlitherSkills.SnakeArena.RoomsTest do
     assert updated.tick == 1
   end
 
+  test "a bot joins the game through PlayerSupervisor", %{room_id: room_id} do
+    {:ok, _room_supervisor} =
+      Rooms.start(room_id, bot_count: 1, tick_interval: 60_000, game_opts: [fruit_count: 0])
+
+    {:ok, state} = Rooms.state(room_id)
+    assert Map.has_key?(state.snakes, {:bot, 1})
+    assert {:ok, _player_pid} = PlayerRegistry.lookup(room_id, {:bot, 1})
+  end
+
+  test "an asynchronous direction cast affects the next tick", %{room_id: room_id} do
+    {:ok, _room_supervisor} =
+      Rooms.start(room_id, bot_count: 1, tick_interval: 60_000, game_opts: [fruit_count: 0])
+
+    {:ok, game_pid} = Rooms.lookup(room_id)
+    {:ok, state} = Rooms.state(room_id)
+    player_id = {:bot, 1}
+    snake = state.snakes[player_id]
+    direction = hd(Game.safe_directions(state, snake))
+
+    GenServer.cast(game_pid, {:direction, player_id, direction})
+    _ = :sys.get_state(game_pid)
+    send(game_pid, :tick)
+    _ = :sys.get_state(game_pid)
+
+    {:ok, updated} = Rooms.state(room_id)
+    assert updated.snakes[player_id].direction == direction
+  end
+
+  test "removing a player marks its snake dead and the next tick removes it", %{
+    room_id: room_id
+  } do
+    {:ok, room_supervisor} =
+      Rooms.start(room_id, bot_count: 1, tick_interval: 60_000, game_opts: [fruit_count: 0])
+
+    player_supervisor = child_pid(room_supervisor, PlayerSupervisor)
+    {:ok, player_pid} = PlayerRegistry.lookup(room_id, {:bot, 1})
+    player_ref = Process.monitor(player_pid)
+    assert :ok = PlayerSupervisor.stop_player(player_supervisor, player_pid)
+    assert_receive {:DOWN, ^player_ref, :process, ^player_pid, _reason}
+    assert await_player(room_id, {:bot, 1}, 20) == :error
+
+    {:ok, dead_state} = await_snake_status(room_id, {:bot, 1}, :dead, 20)
+    assert dead_state.snakes[{:bot, 1}].status == :dead
+
+    {:ok, game_pid} = Rooms.lookup(room_id)
+    send(game_pid, :tick)
+    _ = :sys.get_state(game_pid)
+    {:ok, cleaned_state} = Rooms.state(room_id)
+    refute Map.has_key?(cleaned_state.snakes, {:bot, 1})
+  end
+
+  test "a crashed bot is restarted while another bot remains available", %{
+    room_id: room_id
+  } do
+    {:ok, _room_supervisor} =
+      Rooms.start(room_id, bot_count: 2, tick_interval: 60_000, game_opts: [fruit_count: 0])
+
+    {:ok, old_bot} = PlayerRegistry.lookup(room_id, {:bot, 1})
+    {:ok, other_bot} = PlayerRegistry.lookup(room_id, {:bot, 2})
+    bot_ref = Process.monitor(old_bot)
+    Process.exit(old_bot, :kill)
+    assert_receive {:DOWN, ^bot_ref, :process, ^old_bot, :killed}
+
+    {:ok, new_bot} = await_new_player(room_id, {:bot, 1}, old_bot, 50)
+    assert new_bot != old_bot
+    assert PlayerRegistry.lookup(room_id, {:bot, 2}) == {:ok, other_bot}
+  end
+
   test "rooms advance independently", %{room_id: first_id} do
     second_id = {:rooms_test_independent, make_ref()}
     on_exit(fn -> Rooms.stop(second_id) end)
@@ -121,16 +191,28 @@ defmodule SlitherSkills.SnakeArena.RoomsTest do
     {:ok, _room_supervisor} =
       Rooms.start(
         room_id,
-        bot_count: 1,
+        bot_count: 0,
         tick_interval: 60_000,
-        finished_timeout: 10,
-        game_opts: [width: 5, height: 5, fruit_count: 0]
+        finished_timeout: 1_000,
+        game_opts: [
+          width: 5,
+          height: 5,
+          fruit_count: 0,
+          snakes: %{
+            :test_snake => %Snake{
+              id: :test_snake,
+              body: [{1, 2}, {2, 2}, {3, 2}],
+              direction: :left,
+              color: :red
+            }
+          }
+        ]
       )
 
     {:ok, game_pid} = Rooms.lookup(room_id)
 
     {finished_state, _attempts} =
-      Enum.reduce_while(1..100, {nil, 0}, fn attempt, {_state, _count} ->
+      Enum.reduce_while(1..1_000, {nil, 0}, fn attempt, {_state, _count} ->
         send(game_pid, :tick)
         _ = :sys.get_state(game_pid)
         state = GenServer.call(game_pid, :state)
@@ -143,7 +225,7 @@ defmodule SlitherSkills.SnakeArena.RoomsTest do
       end)
 
     assert finished_state.status == :finished
-    assert await_room(room_id, 50) == :error
+    assert await_room(room_id, 200) == :error
   end
 
   defp child_pid(supervisor, child_module) do
@@ -186,4 +268,49 @@ defmodule SlitherSkills.SnakeArena.RoomsTest do
   end
 
   defp await_room(_room_id, 0), do: :found
+
+  defp await_player(room_id, player_id, attempts) when attempts > 0 do
+    case PlayerRegistry.lookup(room_id, player_id) do
+      :error ->
+        :error
+
+      {:ok, _pid} ->
+        receive do
+        after
+          10 -> await_player(room_id, player_id, attempts - 1)
+        end
+    end
+  end
+
+  defp await_player(_room_id, _player_id, 0), do: :found
+
+  defp await_new_player(room_id, player_id, old_pid, attempts) when attempts > 0 do
+    case PlayerRegistry.lookup(room_id, player_id) do
+      {:ok, pid} when pid != old_pid ->
+        {:ok, pid}
+
+      _ ->
+        receive do
+        after
+          10 -> await_new_player(room_id, player_id, old_pid, attempts - 1)
+        end
+    end
+  end
+
+  defp await_new_player(_room_id, _player_id, _old_pid, 0), do: :error
+
+  defp await_snake_status(room_id, player_id, status, attempts) when attempts > 0 do
+    case Rooms.state(room_id) do
+      {:ok, %{snakes: %{^player_id => %{status: ^status}}} = state} ->
+        {:ok, state}
+
+      _ ->
+        receive do
+        after
+          10 -> await_snake_status(room_id, player_id, status, attempts - 1)
+        end
+    end
+  end
+
+  defp await_snake_status(_room_id, _player_id, _status, 0), do: :error
 end

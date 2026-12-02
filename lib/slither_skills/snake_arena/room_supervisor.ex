@@ -28,7 +28,7 @@ defmodule SlitherSkills.SnakeArena.RoomSupervisor do
 
     children = [
       {GameServer, Keyword.merge(opts, room_id: room_id, room_supervisor: self())},
-      {PlayerSupervisor, [room_id: room_id]}
+      {PlayerSupervisor, Keyword.put(opts, :room_id, room_id)}
     ]
 
     Supervisor.init(children, strategy: :one_for_all)

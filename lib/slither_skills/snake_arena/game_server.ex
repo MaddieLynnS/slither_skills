@@ -2,9 +2,9 @@ defmodule SlitherSkills.SnakeArena.GameServer do
   @moduledoc """
   GenServer for one room's running game.
 
-  The process owns the room's random state and schedules pure game ticks. The
-  pure `%Game{}` value remains separate from this process state so it can be
-  tested without starting a server.
+  The process owns the authoritative game state and coordinates player
+  processes. Player processes choose directions; this process applies them on
+  the next pure game tick.
   """
 
   use GenServer
@@ -13,8 +13,8 @@ defmodule SlitherSkills.SnakeArena.GameServer do
   alias SlitherSkills.SnakeArena.Colors
   alias SlitherSkills.SnakeArena.Game
   alias SlitherSkills.SnakeArena.Registry, as: RoomRegistry
+  alias SlitherSkills.SnakeArena.Snake
 
-  @default_bot_count 5
   @default_tick_interval 100
   @default_finished_timeout 30_000
 
@@ -29,21 +29,18 @@ defmodule SlitherSkills.SnakeArena.GameServer do
     room_supervisor = Keyword.fetch!(opts, :room_supervisor)
     tick_interval = Keyword.get(opts, :tick_interval, @default_tick_interval)
     finished_timeout = Keyword.get(opts, :finished_timeout, @default_finished_timeout)
-    bot_count = Keyword.get(opts, :bot_count, @default_bot_count)
-    seed = Keyword.get(opts, :seed, default_seed())
+    seed = Keyword.get(opts, :seed, :erlang.unique_integer([:positive]))
 
     :rand.seed(:exsss, seed_tuple(seed))
 
     game_opts =
       opts
       |> Keyword.get(:game_opts, [])
-      |> Keyword.put(:bot_count, bot_count)
       |> Keyword.put(:fruit_picker, &random_fruit_choice/2)
-      |> Keyword.put(:random_fun, &random_choice/1)
 
     case Elixir.Registry.register(RoomRegistry, room_id, :room) do
       {:ok, _owner} ->
-        game = Bots.new_game(game_opts)
+        game = Game.new(game_opts)
         timer_ref = schedule_tick(tick_interval)
 
         {:ok,
@@ -54,7 +51,10 @@ defmodule SlitherSkills.SnakeArena.GameServer do
            timer_ref: timer_ref,
            finished_timeout: finished_timeout,
            finished_timer_ref: nil,
-           room_supervisor: room_supervisor
+           room_supervisor: room_supervisor,
+           players: %{},
+           player_refs: %{},
+           directions: %{}
          }}
 
       {:error, reason} ->
@@ -68,17 +68,49 @@ defmodule SlitherSkills.SnakeArena.GameServer do
   end
 
   @impl true
+  def handle_call({:player_join, player_id, player_pid}, _from, state) do
+    {:reply, :ok, join_player(state, player_id, player_pid)}
+  end
+
+  @impl true
+  def handle_cast({:direction, player_id, direction}, state) do
+    if Map.has_key?(state.players, player_id) do
+      {:noreply, %{state | directions: Map.put(state.directions, player_id, direction)}}
+    else
+      {:noreply, state}
+    end
+  end
+
+  @impl true
+  def handle_info({:player_join, player_id, player_pid}, state) do
+    {:noreply, join_player(state, player_id, player_pid)}
+  end
+
+  @impl true
   def handle_info(:tick, state) do
-    direction_picker = Bots.direction_picker(&random_choice/1)
+    direction_picker = fn _game, snake, _safe_directions ->
+      Map.get(state.directions, snake.id, snake.direction)
+    end
+
     game = Game.tick(state.game, direction_picker, &random_fruit_choice/2)
 
     if game.status == :finished do
       cancel_timer(state.timer_ref)
       finished_timer_ref = Process.send_after(self(), :finished_timeout, state.finished_timeout)
-      {:noreply, %{state | game: game, timer_ref: nil, finished_timer_ref: finished_timer_ref}}
+
+      {:noreply,
+       %{
+         state
+         | game: game,
+           timer_ref: nil,
+           finished_timer_ref: finished_timer_ref,
+           directions: %{}
+       }}
     else
       timer_ref = schedule_tick(state.tick_interval)
-      {:noreply, %{state | game: game, timer_ref: timer_ref}}
+      state = %{state | game: game, timer_ref: timer_ref, directions: %{}}
+      request_player_directions(state)
+      {:noreply, state}
     end
   end
 
@@ -88,6 +120,85 @@ defmodule SlitherSkills.SnakeArena.GameServer do
     {:stop, :normal, state}
   end
 
+  @impl true
+  def handle_info({:DOWN, monitor_ref, :process, player_pid, _reason}, state) do
+    case Map.pop(state.player_refs, monitor_ref) do
+      {nil, _refs} ->
+        {:noreply, state}
+
+      {{player_id, ^player_pid}, player_refs} ->
+        players = Map.delete(state.players, player_id)
+        game = mark_player_dead(state.game, player_id)
+        {:noreply, %{state | players: players, player_refs: player_refs, game: game}}
+
+      {_entry, _refs} ->
+        {:noreply, state}
+    end
+  end
+
+  defp add_player_snake(game, player_id) do
+    case Map.get(game.snakes, player_id) do
+      %Snake{status: :alive} ->
+        game
+
+      _ ->
+        case Bots.new_snake(game, player_id, &random_choice/1) do
+          {:ok, snake} -> Game.add_snake(game, snake)
+          :error -> game
+        end
+    end
+  end
+
+  defp join_player(state, player_id, player_pid) do
+    case Map.get(state.players, player_id) do
+      ^player_pid ->
+        state
+
+      _old_pid ->
+        monitor_ref = Process.monitor(player_pid)
+        game = add_player_snake(state.game, player_id)
+
+        state = %{
+          state
+          | game: game,
+            players: Map.put(state.players, player_id, player_pid),
+            player_refs: Map.put(state.player_refs, monitor_ref, {player_id, player_pid})
+        }
+
+        send_player_request(state, player_id)
+        state
+    end
+  end
+
+  defp mark_player_dead(game, player_id) do
+    case Map.get(game.snakes, player_id) do
+      %Snake{} = snake ->
+        %{game | snakes: Map.put(game.snakes, player_id, %{snake | status: :dead})}
+
+      nil ->
+        game
+    end
+  end
+
+  defp request_player_directions(state) do
+    Enum.each(state.players, fn {player_id, player_pid} ->
+      send_player_request(state, player_id, player_pid)
+    end)
+  end
+
+  defp send_player_request(state, player_id, player_pid \\ nil) do
+    player_pid = player_pid || Map.get(state.players, player_id)
+
+    case Map.get(state.game.snakes, player_id) do
+      %Snake{status: :alive} = snake ->
+        safe_directions = Game.safe_directions(state.game, snake)
+        send(player_pid, {:choose_direction, snake, safe_directions})
+
+      _ ->
+        :ok
+    end
+  end
+
   defp schedule_tick(interval) when is_integer(interval) and interval >= 0 do
     Process.send_after(self(), :tick, interval)
   end
@@ -95,9 +206,7 @@ defmodule SlitherSkills.SnakeArena.GameServer do
   defp cancel_timer(nil), do: :ok
   defp cancel_timer(timer_ref), do: Process.cancel_timer(timer_ref)
 
-  defp random_fruit_choice(_fruit_id, []) do
-    :none
-  end
+  defp random_fruit_choice(_fruit_id, []), do: :none
 
   defp random_fruit_choice(_fruit_id, positions) do
     {random_choice(Colors.all()), random_choice(positions)}
@@ -105,10 +214,6 @@ defmodule SlitherSkills.SnakeArena.GameServer do
 
   defp random_choice(choices) do
     Enum.at(choices, :rand.uniform(length(choices)) - 1)
-  end
-
-  defp default_seed do
-    :erlang.unique_integer([:positive])
   end
 
   defp seed_tuple(seed) when is_integer(seed), do: {seed, seed + 1, seed + 2}

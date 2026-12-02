@@ -46,9 +46,18 @@ defmodule SlitherSkills.SnakeArena.Game do
     width = Keyword.get(opts, :width, defaults.width)
     height = Keyword.get(opts, :height, defaults.height)
     fruit_count = Keyword.get(opts, :fruit_count, defaults.fruit_count)
+    snakes = Keyword.get(opts, :snakes, defaults.snakes)
     fruit_picker = Keyword.get(opts, :fruit_picker, &default_fruit_choice/2)
+    status = if map_size(snakes) == 0, do: :waiting, else: :running
 
-    game = %__MODULE__{width: width, height: height, fruit_count: fruit_count}
+    game = %__MODULE__{
+      width: width,
+      height: height,
+      snakes: snakes,
+      fruit_count: fruit_count,
+      status: status
+    }
+
     %{game | fruits: replenish_fruits(game, %{}, fruit_count, fruit_picker)}
   end
 
@@ -136,7 +145,12 @@ defmodule SlitherSkills.SnakeArena.Game do
         growth_pending = available_growth - growth_now
 
         {id,
-         %{snake | body: projected_body(snake, head, growth_now), growth_pending: growth_pending}}
+         %{
+           snake
+           | body: projected_body(snake, head, growth_now),
+             direction: Map.fetch!(directions, id),
+             growth_pending: growth_pending
+         }}
       end)
 
     dead_snakes =

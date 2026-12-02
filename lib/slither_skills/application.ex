@@ -9,6 +9,7 @@ defmodule SlitherSkills.Application do
   def start(_type, _args) do
     children = [
       {Registry, keys: :unique, name: SlitherSkills.SnakeArena.Registry},
+      {Registry, keys: :unique, name: SlitherSkills.SnakeArena.PlayerRegistry},
       SlitherSkills.SnakeArena.GameSupervisor,
       SlitherSkillsWeb.Telemetry,
       {DNSCluster, query: Application.get_env(:slither_skills, :dns_cluster_query) || :ignore},

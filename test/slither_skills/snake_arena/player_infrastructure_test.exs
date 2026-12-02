@@ -1,0 +1,91 @@
+defmodule SlitherSkills.SnakeArena.PlayerInfrastructureTest do
+  use ExUnit.Case, async: false
+
+  alias SlitherSkills.SnakeArena.PlayerRegistry
+  alias SlitherSkills.SnakeArena.PlayerSupervisor
+  alias SlitherSkills.SnakeArena.GameServer
+
+  test "starts and looks up a bot within a room" do
+    supervisor = start_supervised!({PlayerSupervisor, []})
+    room_id = {:player_test, make_ref()}
+    player_id = {:bot, 1}
+
+    {:ok, game_pid} =
+      GameServer.start_link(
+        room_id: room_id,
+        room_supervisor: self(),
+        tick_interval: 60_000,
+        game_opts: [fruit_count: 0]
+      )
+
+    on_exit(fn -> stop_if_started(game_pid) end)
+
+    {:ok, player_pid} =
+      PlayerSupervisor.start_bot(supervisor,
+        room_id: room_id,
+        player_id: player_id,
+        game_pid: game_pid,
+        seed: 1
+      )
+
+    assert PlayerRegistry.lookup(room_id, player_id) == {:ok, player_pid}
+    ref = Process.monitor(player_pid)
+    assert :ok = PlayerSupervisor.stop_player(supervisor, player_pid)
+    assert_receive {:DOWN, ^ref, :process, ^player_pid, _reason}
+    assert PlayerRegistry.lookup(room_id, player_id) == :error
+  end
+
+  test "player IDs may repeat across rooms" do
+    supervisor = start_supervised!({PlayerSupervisor, []})
+    player_id = {:bot, 1}
+    first_room = {:player_test, make_ref()}
+    second_room = {:player_test, make_ref()}
+
+    {:ok, first_game} =
+      GameServer.start_link(
+        room_id: first_room,
+        room_supervisor: self(),
+        tick_interval: 60_000,
+        game_opts: [fruit_count: 0]
+      )
+
+    {:ok, second_game} =
+      GameServer.start_link(
+        room_id: second_room,
+        room_supervisor: self(),
+        tick_interval: 60_000,
+        game_opts: [fruit_count: 0]
+      )
+
+    on_exit(fn -> stop_if_started(first_game) end)
+    on_exit(fn -> stop_if_started(second_game) end)
+
+    {:ok, first_pid} =
+      PlayerSupervisor.start_bot(supervisor,
+        room_id: first_room,
+        player_id: player_id,
+        game_pid: first_game,
+        seed: 1
+      )
+
+    {:ok, second_pid} =
+      PlayerSupervisor.start_bot(supervisor,
+        room_id: second_room,
+        player_id: player_id,
+        game_pid: second_game,
+        seed: 2
+      )
+
+    assert first_pid != second_pid
+    assert PlayerRegistry.lookup(first_room, player_id) == {:ok, first_pid}
+    assert PlayerRegistry.lookup(second_room, player_id) == {:ok, second_pid}
+  end
+
+  defp stop_if_started(pid) do
+    try do
+      GenServer.stop(pid, :normal)
+    catch
+      :exit, _reason -> :ok
+    end
+  end
+end
