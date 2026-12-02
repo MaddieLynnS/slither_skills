@@ -5,6 +5,7 @@ defmodule SlitherSkills.SnakeArena.RoomsTest do
   alias SlitherSkills.SnakeArena.GameServer
   alias SlitherSkills.SnakeArena.PlayerRegistry
   alias SlitherSkills.SnakeArena.PlayerSupervisor
+  alias SlitherSkills.SnakeArena.Registry
   alias SlitherSkills.SnakeArena.Rooms
   alias SlitherSkills.SnakeArena.Snake
 
@@ -44,6 +45,38 @@ defmodule SlitherSkills.SnakeArena.RoomsTest do
 
   test "state returns not found for a missing room" do
     assert Rooms.state({:missing_room, make_ref()}) == {:error, :not_found}
+  end
+
+  test "creates generated rooms, lists them, and publishes tick updates" do
+    {:ok, generated_id, _room_supervisor} =
+      Rooms.create(
+        bot_count: 1,
+        tick_interval: 60_000,
+        game_opts: [fruit_count: 0]
+      )
+
+    on_exit(fn -> Rooms.stop(generated_id) end)
+    Phoenix.PubSub.subscribe(SlitherSkills.PubSub, Registry.topic(generated_id))
+    assert is_binary(generated_id)
+    assert String.starts_with?(generated_id, "room-")
+    assert {:ok, _game_pid} = Rooms.lookup(generated_id)
+    assert Enum.any?(Rooms.list(), &(&1.id == generated_id))
+
+    {:ok, game_pid} = Rooms.lookup(generated_id)
+    send(game_pid, :tick)
+    _ = :sys.get_state(game_pid)
+
+    assert_receive {:game_updated, %{tick: 1}}
+  end
+
+  test "stopping a room publishes and retains its finished state", %{room_id: room_id} do
+    {:ok, _room_supervisor} =
+      Rooms.start(room_id, bot_count: 0, tick_interval: 60_000, game_opts: [fruit_count: 0])
+
+    Phoenix.PubSub.subscribe(SlitherSkills.PubSub, Registry.topic(room_id))
+    assert :ok = Rooms.stop(room_id)
+    assert {:ok, %{status: :finished}} = Rooms.state(room_id)
+    assert_receive {:game_updated, %{status: :finished}}
   end
 
   test "duplicate room IDs are rejected", %{room_id: room_id} do

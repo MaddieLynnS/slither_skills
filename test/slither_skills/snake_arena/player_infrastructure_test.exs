@@ -32,7 +32,7 @@ defmodule SlitherSkills.SnakeArena.PlayerInfrastructureTest do
     ref = Process.monitor(player_pid)
     assert :ok = PlayerSupervisor.stop_player(supervisor, player_pid)
     assert_receive {:DOWN, ^ref, :process, ^player_pid, _reason}
-    assert PlayerRegistry.lookup(room_id, player_id) == :error
+    assert await_player(room_id, player_id, 20) == :error
   end
 
   test "player IDs may repeat across rooms" do
@@ -86,6 +86,21 @@ defmodule SlitherSkills.SnakeArena.PlayerInfrastructureTest do
       GenServer.stop(pid, :normal)
     catch
       :exit, _reason -> :ok
+    end
+  end
+
+  defp await_player(_room_id, _player_id, 0), do: :found
+
+  defp await_player(room_id, player_id, attempts) do
+    case PlayerRegistry.lookup(room_id, player_id) do
+      :error ->
+        :error
+
+      {:ok, _pid} ->
+        receive do
+        after
+          10 -> await_player(room_id, player_id, attempts - 1)
+        end
     end
   end
 end

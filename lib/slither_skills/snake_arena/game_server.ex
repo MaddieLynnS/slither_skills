@@ -68,6 +68,28 @@ defmodule SlitherSkills.SnakeArena.GameServer do
   end
 
   @impl true
+  def handle_call(:stop, _from, %{game: %{status: :finished}} = state) do
+    {:reply, :ok, state}
+  end
+
+  @impl true
+  def handle_call(:stop, _from, state) do
+    cancel_timer(state.timer_ref)
+    game = %{state.game | status: :finished}
+    broadcast_game(state.room_id, game)
+    finished_timer_ref = Process.send_after(self(), :finished_timeout, state.finished_timeout)
+
+    {:reply, :ok,
+     %{
+       state
+       | game: game,
+         timer_ref: nil,
+         finished_timer_ref: finished_timer_ref,
+         directions: %{}
+     }}
+  end
+
+  @impl true
   def handle_call({:player_join, player_id, player_pid}, _from, state) do
     {:reply, :ok, join_player(state, player_id, player_pid)}
   end
@@ -93,6 +115,7 @@ defmodule SlitherSkills.SnakeArena.GameServer do
     end
 
     game = Game.tick(state.game, direction_picker, &random_fruit_choice/2)
+    broadcast_game(state.room_id, game)
 
     if game.status == :finished do
       cancel_timer(state.timer_ref)
@@ -214,6 +237,14 @@ defmodule SlitherSkills.SnakeArena.GameServer do
 
   defp random_choice(choices) do
     Enum.at(choices, :rand.uniform(length(choices)) - 1)
+  end
+
+  defp broadcast_game(room_id, game) do
+    Phoenix.PubSub.broadcast(
+      SlitherSkills.PubSub,
+      RoomRegistry.topic(room_id),
+      {:game_updated, game}
+    )
   end
 
   defp seed_tuple(seed) when is_integer(seed), do: {seed, seed + 1, seed + 2}
