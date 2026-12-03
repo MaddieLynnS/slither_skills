@@ -1,8 +1,9 @@
 defmodule SlitherSkillsWeb.PageControllerTest do
   use SlitherSkillsWeb.ConnCase
 
-  test "GET /", %{conn: conn} do
+  test "GET / renders the game lobby", %{conn: conn} do
     conn = get(conn, ~p"/")
-    assert html_response(conn, 200) =~ "Peace of mind from prototype to production"
+    assert html_response(conn, 200) =~ "Game Lobby"
+    assert conn.resp_body =~ "Create Room"
   end
 end

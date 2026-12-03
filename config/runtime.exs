@@ -40,7 +40,7 @@ if config_env() == :dev do
     ]
 end
 
-if config_env() == :prod do
+if config_env() == :prod and Application.get_env(:slither_skills, :start_repo, false) do
   database_url =
     System.get_env("DATABASE_URL") ||
       raise """

@@ -8,7 +8,7 @@
 import Config
 
 config :slither_skills,
-  ecto_repos: [SlitherSkills.Repo],
+  start_repo: false,
   generators: [timestamp_type: :utc_datetime]
 
 # Configure the endpoint
