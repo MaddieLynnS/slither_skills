@@ -21,8 +21,8 @@ defmodule SlitherSkills.SnakeArena.Game do
   @type fruit_picker ::
           (term(), [coordinate()] -> {Colors.color(), coordinate()} | :none)
 
-  defstruct width: 40,
-            height: 40,
+  defstruct width: 30,
+            height: 30,
             snakes: %{},
             fruits: %{},
             fruit_count: @default_fruit_count,

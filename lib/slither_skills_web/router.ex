@@ -18,6 +18,7 @@ defmodule SlitherSkillsWeb.Router do
     pipe_through :browser
 
     live "/", LobbyLive, :index
+    live "/game/:id", GameLive, :show
   end
 
   # Other scopes may use custom stacks.

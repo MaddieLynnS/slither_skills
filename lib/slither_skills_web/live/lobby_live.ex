@@ -30,10 +30,10 @@ defmodule SlitherSkillsWeb.LobbyLive do
         {:noreply,
          socket
          |> assign(:rooms, Rooms.list())
-         |> put_flash(:info, "Created room #{room_id}.")}
+         |> put_flash(:info, "Created game #{room_id}.")}
 
       {:error, reason} ->
-        {:noreply, put_flash(socket, :error, "Unable to create room: #{inspect(reason)}")}
+        {:noreply, put_flash(socket, :error, "Unable to create game: #{inspect(reason)}")}
     end
   end
 
@@ -44,13 +44,13 @@ defmodule SlitherSkillsWeb.LobbyLive do
         {:noreply,
          socket
          |> assign(:rooms, Rooms.list())
-         |> put_flash(:info, "Room #{room_id} has finished.")}
+         |> put_flash(:info, "Game #{room_id} has finished.")}
 
       {:error, :not_found} ->
         {:noreply,
          socket
          |> assign(:rooms, Rooms.list())
-         |> put_flash(:error, "That room is no longer available.")}
+         |> put_flash(:error, "That game is no longer available.")}
     end
   end
 
@@ -85,18 +85,18 @@ defmodule SlitherSkillsWeb.LobbyLive do
             <p class="text-sm font-semibold uppercase tracking-[0.25em] text-primary">Snake Arena</p>
             <h1 class="mt-2 text-4xl font-black tracking-tight">Game Lobby</h1>
             <p class="mt-3 max-w-2xl text-base-content/70">
-              Watch independent bot games, or create a new room to observe.
+              Watch independent bot games, or create a new game to observe.
             </p>
           </div>
-          <button class="btn btn-primary" phx-click="create_room">Create Room</button>
+          <button class="btn btn-primary" phx-click="create_room">Create Game</button>
         </div>
 
         <div
           :if={@rooms == []}
           class="rounded-box border border-base-300 bg-base-200 p-10 text-center"
         >
-          <h2 class="text-xl font-bold">No rooms yet</h2>
-          <p class="mt-2 text-base-content/70">Create a room to start watching the bots.</p>
+          <h2 class="text-xl font-bold">No games yet</h2>
+          <p class="mt-2 text-base-content/70">Create a game to start watching the bots.</p>
         </div>
 
         <div :if={@rooms != []} class="grid gap-4 md:grid-cols-2">
@@ -131,14 +131,14 @@ defmodule SlitherSkillsWeb.LobbyLive do
                   phx-click="stop_room"
                   phx-value-room-id={room_id_string(room.id)}
                 >
-                  Stop Room
+                  Stop Game
                 </button>
               </div>
             </div>
           </article>
         </div>
 
-        <p class="text-center text-sm text-base-content/50">Room list refreshes every two seconds.</p>
+        <p class="text-center text-sm text-base-content/50">Game list refreshes every two seconds.</p>
       </div>
     </Layouts.app>
     """
