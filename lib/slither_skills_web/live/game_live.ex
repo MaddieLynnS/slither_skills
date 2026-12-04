@@ -53,14 +53,18 @@ defmodule SlitherSkillsWeb.GameLive do
     |> Enum.sort_by(fn {{x, y}, _kind} -> {y, x} end)
   end
 
-  defp cell_class(:empty), do: "h-3 w-3 border border-base-300/40 bg-base-100 sm:h-4 sm:w-4"
-  defp cell_class({:fruit, color}), do: "h-3 w-3 rounded-full sm:h-4 sm:w-4 #{fruit_color(color)}"
+  defp cell_class(:empty),
+    do: "h-5 w-5 border border-base-300/40 bg-base-100 sm:h-6 sm:w-6 lg:h-7 lg:w-7"
+
+  defp cell_class({:fruit, color}),
+    do: "h-5 w-5 rounded-full sm:h-6 sm:w-6 lg:h-7 lg:w-7 #{fruit_color(color)}"
 
   defp cell_class({:snake, :head, color}),
-    do: "h-3 w-3 rounded-sm ring-2 ring-base-content sm:h-4 sm:w-4 #{snake_color(color)}"
+    do:
+      "h-5 w-5 rounded-sm ring-2 ring-base-content sm:h-6 sm:w-6 lg:h-7 lg:w-7 #{snake_color(color)}"
 
   defp cell_class({:snake, :body, color}),
-    do: "h-3 w-3 rounded-sm sm:h-4 sm:w-4 #{snake_color(color)}"
+    do: "h-5 w-5 rounded-sm sm:h-6 sm:w-6 lg:h-7 lg:w-7 #{snake_color(color)}"
 
   defp snake_color(:pink), do: "bg-pink-500"
   defp snake_color(:red), do: "bg-red-500"
@@ -90,7 +94,7 @@ defmodule SlitherSkillsWeb.GameLive do
       <div :if={@room_missing} class="space-y-6 text-center">
         <div>
           <p class="text-sm font-semibold uppercase tracking-[0.25em] text-primary">Snake Arena</p>
-          <h1 class="mt-2 text-3xl font-black">Room not found</h1>
+          <h1 class="mt-2 text-3xl font-black">Game not found</h1>
           <p class="mt-3 text-base-content/70">This room may have finished its retention period.</p>
         </div>
         <a class="btn btn-primary" href={~p"/"}>Back to Lobby</a>

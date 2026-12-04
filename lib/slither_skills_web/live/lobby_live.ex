@@ -82,13 +82,18 @@ defmodule SlitherSkillsWeb.LobbyLive do
       <div class="space-y-8">
         <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p class="text-sm font-semibold uppercase tracking-[0.25em] text-primary">Snake Arena</p>
-            <h1 class="mt-2 text-4xl font-black tracking-tight">Game Lobby</h1>
+            <h1 class="mt-2 text-4xl font-black tracking-tight">Slither Skills Arena</h1>
+            <p class="text-sm font-semibold uppercase tracking-[0.25em] text-primary">Game Lobby</p>
             <p class="mt-3 max-w-2xl text-base-content/70">
               Watch independent bot games, or create a new game to observe.
             </p>
           </div>
-          <button class="btn btn-primary" phx-click="create_room">Create Game</button>
+          <button
+            class="btn btn-primary"
+            phx-click="create_room"
+          >
+            Create Game
+          </button>
         </div>
 
         <div

@@ -15,7 +15,7 @@ defmodule SlitherSkills.SnakeArena.GameServer do
   alias SlitherSkills.SnakeArena.Registry, as: RoomRegistry
   alias SlitherSkills.SnakeArena.Snake
 
-  @default_tick_interval 100
+  @default_tick_interval 200
   @default_finished_timeout 30_000
 
   @doc false
