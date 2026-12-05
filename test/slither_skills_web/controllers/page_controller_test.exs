@@ -11,4 +11,10 @@ defmodule SlitherSkillsWeb.PageControllerTest do
     conn = get(conn, ~p"/game/missing-room")
     assert html_response(conn, 200) =~ "Game not found"
   end
+
+  test "GET /admin/rooms renders the room management placeholder", %{conn: conn} do
+    conn = get(conn, ~p"/admin/rooms")
+    assert html_response(conn, 200) =~ "Game Lobby"
+    assert conn.resp_body =~ "Create Game"
+  end
 end

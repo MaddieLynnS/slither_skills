@@ -44,8 +44,17 @@ defmodule SlitherSkills.SnakeArena.Bots do
   @doc "Creates one randomly placed bot snake, or returns `:error` if full."
   @spec new_snake(Game.t(), term(), random_fun()) :: {:ok, Snake.t()} | :error
   def new_snake(game, id, random_fun \\ &Enum.random/1) do
-    candidates = starting_positions(game)
+    build_snake(game, id, starting_positions(game), random_fun)
+  end
 
+  @doc "Creates a human snake in a starting position far from existing snakes."
+  @spec new_human_snake(Game.t(), term(), random_fun()) :: {:ok, Snake.t()} | :error
+  def new_human_snake(game, id, random_fun \\ &Enum.random/1) do
+    candidates = game |> starting_positions() |> farthest_positions(game)
+    build_snake(game, id, candidates, random_fun)
+  end
+
+  defp build_snake(_game, id, candidates, random_fun) do
     case candidates do
       [] ->
         :error
@@ -55,6 +64,32 @@ defmodule SlitherSkills.SnakeArena.Bots do
         color = random_fun.(Colors.all())
         {:ok, %Snake{id: id, body: body, direction: direction, color: color}}
     end
+  end
+
+  defp farthest_positions([], _game), do: []
+
+  defp farthest_positions(candidates, game) do
+    occupied = snake_positions(game)
+
+    if MapSet.size(occupied) == 0 do
+      candidates
+    else
+      distances =
+        Enum.map(candidates, fn {body, _direction} = candidate ->
+          distance = body |> hd() |> minimum_distance(occupied)
+          {distance, candidate}
+        end)
+
+      max_distance = Enum.max_by(distances, &elem(&1, 0)) |> elem(0)
+      for {distance, candidate} <- distances, distance == max_distance, do: candidate
+    end
+  end
+
+  defp minimum_distance({x, y}, occupied) do
+    occupied
+    |> MapSet.to_list()
+    |> Enum.map(fn {other_x, other_y} -> abs(x - other_x) + abs(y - other_y) end)
+    |> Enum.min()
   end
 
   @doc "Chooses a random safe direction, or keeps direction when none is safe."
@@ -98,6 +133,13 @@ defmodule SlitherSkills.SnakeArena.Bots do
 
     fruit_positions = Enum.map(Map.values(game.fruits), & &1.position)
     MapSet.new(snake_positions ++ fruit_positions)
+  end
+
+  defp snake_positions(game) do
+    game.snakes
+    |> Map.values()
+    |> Enum.flat_map(& &1.body)
+    |> MapSet.new()
   end
 
   defp body_for({x, y}, :up), do: [{x, y}, {x, y + 1}, {x, y + 2}]

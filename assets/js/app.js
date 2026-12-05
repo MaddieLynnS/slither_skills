@@ -25,11 +25,38 @@ import {LiveSocket} from "phoenix_live_view"
 import {hooks as colocatedHooks} from "phoenix-colocated/slither_skills"
 import topbar from "../vendor/topbar"
 
+const GameBoard = {
+  mounted() {
+    const directions = {
+      ArrowUp: "up",
+      ArrowDown: "down",
+      ArrowLeft: "left",
+      ArrowRight: "right",
+    }
+
+    this.handleKeydown = event => {
+      const direction = directions[event.key]
+      if (!direction) return
+
+      event.preventDefault()
+      event.stopPropagation()
+      this.pushEvent("direction", {direction})
+    }
+
+    this.el.addEventListener("keydown", this.handleKeydown)
+    this.el.focus()
+  },
+
+  destroyed() {
+    this.el.removeEventListener("keydown", this.handleKeydown)
+  },
+}
+
 const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
 const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
   params: {_csrf_token: csrfToken},
-  hooks: {...colocatedHooks},
+  hooks: {...colocatedHooks, GameBoard},
 })
 
 // Show progress bar on live navigation and form submits

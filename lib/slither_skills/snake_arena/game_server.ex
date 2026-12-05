@@ -15,6 +15,7 @@ defmodule SlitherSkills.SnakeArena.GameServer do
   alias SlitherSkills.SnakeArena.Registry, as: RoomRegistry
   alias SlitherSkills.SnakeArena.Snake
 
+  @directions [:up, :down, :left, :right]
   @default_tick_interval 200
   @default_finished_timeout 30_000
 
@@ -29,6 +30,8 @@ defmodule SlitherSkills.SnakeArena.GameServer do
     room_supervisor = Keyword.fetch!(opts, :room_supervisor)
     tick_interval = Keyword.get(opts, :tick_interval, @default_tick_interval)
     finished_timeout = Keyword.get(opts, :finished_timeout, @default_finished_timeout)
+    awaiting_first_input = Keyword.get(opts, :wait_for_human, false)
+    starter_player_id = Keyword.get(opts, :starter_player_id)
     seed = Keyword.get(opts, :seed, :erlang.unique_integer([:positive]))
 
     :rand.seed(:exsss, seed_tuple(seed))
@@ -41,7 +44,7 @@ defmodule SlitherSkills.SnakeArena.GameServer do
     case Elixir.Registry.register(RoomRegistry, room_id, :room) do
       {:ok, _owner} ->
         game = Game.new(game_opts)
-        timer_ref = schedule_tick(tick_interval)
+        timer_ref = if awaiting_first_input, do: nil, else: schedule_tick(tick_interval)
 
         {:ok,
          %{
@@ -54,7 +57,10 @@ defmodule SlitherSkills.SnakeArena.GameServer do
            room_supervisor: room_supervisor,
            players: %{},
            player_refs: %{},
-           directions: %{}
+           directions: %{},
+           player_types: %{},
+           awaiting_first_input: awaiting_first_input,
+           starter_player_id: starter_player_id
          }}
 
       {:error, reason} ->
@@ -90,16 +96,28 @@ defmodule SlitherSkills.SnakeArena.GameServer do
   end
 
   @impl true
-  def handle_call({:player_join, player_id, player_pid}, _from, state) do
-    next_state = join_player(state, player_id, player_pid)
+  def handle_call({:player_join, player_id, player_pid}, from, state) do
+    handle_call({:player_join, player_id, player_pid, :bot}, from, state)
+  end
+
+  @impl true
+  def handle_call({:player_join, player_id, player_pid, player_type}, _from, state) do
+    next_state = join_player(state, player_id, player_pid, player_type)
     broadcast_join(state, next_state)
     {:reply, :ok, next_state}
   end
 
   @impl true
   def handle_cast({:direction, player_id, direction}, state) do
-    if Map.has_key?(state.players, player_id) do
-      {:noreply, %{state | directions: Map.put(state.directions, player_id, direction)}}
+    if Map.has_key?(state.players, player_id) and direction in @directions do
+      state = %{state | directions: Map.put(state.directions, player_id, direction)}
+
+      if should_start_after_input?(state, player_id, direction) do
+        {:noreply,
+         %{state | awaiting_first_input: false, timer_ref: schedule_tick(state.tick_interval)}}
+      else
+        {:noreply, state}
+      end
     else
       {:noreply, state}
     end
@@ -107,10 +125,18 @@ defmodule SlitherSkills.SnakeArena.GameServer do
 
   @impl true
   def handle_info({:player_join, player_id, player_pid}, state) do
-    next_state = join_player(state, player_id, player_pid)
+    handle_info({:player_join, player_id, player_pid, :bot}, state)
+  end
+
+  @impl true
+  def handle_info({:player_join, player_id, player_pid, player_type}, state) do
+    next_state = join_player(state, player_id, player_pid, player_type)
     broadcast_join(state, next_state)
     {:noreply, next_state}
   end
+
+  @impl true
+  def handle_info(:tick, %{awaiting_first_input: true} = state), do: {:noreply, state}
 
   @impl true
   def handle_info(:tick, state) do
@@ -156,14 +182,35 @@ defmodule SlitherSkills.SnakeArena.GameServer do
       {{player_id, ^player_pid}, player_refs} ->
         players = Map.delete(state.players, player_id)
         game = mark_player_dead(state.game, player_id)
-        {:noreply, %{state | players: players, player_refs: player_refs, game: game}}
+
+        {:noreply,
+         %{
+           state
+           | players: players,
+             player_refs: player_refs,
+             player_types: Map.delete(state.player_types, player_id),
+             game: game
+         }}
 
       {_entry, _refs} ->
         {:noreply, state}
     end
   end
 
-  defp add_player_snake(game, player_id) do
+  defp add_player_snake(game, player_id, :human) do
+    case Map.get(game.snakes, player_id) do
+      %Snake{status: :alive} ->
+        game
+
+      _ ->
+        case Bots.new_human_snake(game, player_id, &random_choice/1) do
+          {:ok, snake} -> Game.add_snake(game, snake)
+          :error -> game
+        end
+    end
+  end
+
+  defp add_player_snake(game, player_id, _player_type) do
     case Map.get(game.snakes, player_id) do
       %Snake{status: :alive} ->
         game
@@ -176,23 +223,30 @@ defmodule SlitherSkills.SnakeArena.GameServer do
     end
   end
 
-  defp join_player(state, player_id, player_pid) do
+  defp join_player(state, player_id, player_pid, player_type) do
     case Map.get(state.players, player_id) do
       ^player_pid ->
-        game = add_player_snake(state.game, player_id)
-        state = %{state | game: game}
+        game = add_player_snake(state.game, player_id, player_type)
+
+        state = %{
+          state
+          | game: game,
+            player_types: Map.put(state.player_types, player_id, player_type)
+        }
+
         send_player_request(state, player_id)
         state
 
       _old_pid ->
         monitor_ref = Process.monitor(player_pid)
-        game = add_player_snake(state.game, player_id)
+        game = add_player_snake(state.game, player_id, player_type)
 
         state = %{
           state
           | game: game,
             players: Map.put(state.players, player_id, player_pid),
-            player_refs: Map.put(state.player_refs, monitor_ref, {player_id, player_pid})
+            player_refs: Map.put(state.player_refs, monitor_ref, {player_id, player_pid}),
+            player_types: Map.put(state.player_types, player_id, player_type)
         }
 
         send_player_request(state, player_id)
@@ -204,6 +258,15 @@ defmodule SlitherSkills.SnakeArena.GameServer do
     if previous_state.game != next_state.game do
       broadcast_game(next_state.room_id, next_state.game)
     end
+  end
+
+  defp should_start_after_input?(state, player_id, direction) do
+    state.awaiting_first_input and
+      player_id == state.starter_player_id and
+      case Map.get(state.game.snakes, player_id) do
+        %Snake{} = snake -> direction in Game.safe_directions(state.game, snake)
+        nil -> false
+      end
   end
 
   defp mark_player_dead(game, player_id) do

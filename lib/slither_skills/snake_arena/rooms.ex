@@ -3,6 +3,8 @@ defmodule SlitherSkills.SnakeArena.Rooms do
 
   alias SlitherSkills.SnakeArena.GameSupervisor
   alias SlitherSkills.SnakeArena.Game
+  alias SlitherSkills.SnakeArena.GameServer
+  alias SlitherSkills.SnakeArena.PlayerSupervisor
   alias SlitherSkills.SnakeArena.Registry
   alias SlitherSkills.SnakeArena.RoomSupervisor
 
@@ -29,6 +31,26 @@ defmodule SlitherSkills.SnakeArena.Rooms do
   @spec lookup(term()) :: {:ok, pid()} | :error
   def lookup(room_id), do: Registry.lookup(room_id)
 
+  @doc "Starts or returns a human player process for a room."
+  @spec join_human(term(), term(), pid()) :: {:ok, pid()} | {:error, term()}
+  def join_human(room_id, player_id, owner_pid) do
+    with {:ok, game_pid} <- lookup(room_id),
+         {:ok, player_supervisor} <- player_supervisor_for(game_pid) do
+      opts = [
+        room_id: room_id,
+        player_id: player_id,
+        game_pid: game_pid,
+        owner: owner_pid
+      ]
+
+      case PlayerSupervisor.start_human(player_supervisor, opts) do
+        {:ok, player_pid} -> {:ok, player_pid}
+        {:error, {:already_started, player_pid}} -> {:ok, player_pid}
+        error -> error
+      end
+    end
+  end
+
   @doc "Returns the current game state for a room."
   @spec state(term()) :: {:ok, Game.t()} | {:error, :not_found}
   def state(room_id) do
@@ -50,6 +72,12 @@ defmodule SlitherSkills.SnakeArena.Rooms do
     end)
   end
 
+  @doc "Returns only rooms that players may join."
+  @spec joinable() :: [%{id: term(), state: Game.t()}]
+  def joinable do
+    Enum.filter(list(), fn %{state: game} -> game.status in [:waiting, :running] end)
+  end
+
   @doc "Stops a room by its ID."
   @spec stop(term()) :: :ok | {:error, term()}
   def stop(room_id) do
@@ -64,5 +92,26 @@ defmodule SlitherSkills.SnakeArena.Rooms do
 
   defp generated_room_id do
     "room-" <> Integer.to_string(:erlang.unique_integer([:positive]), 36)
+  end
+
+  defp player_supervisor_for(game_pid) do
+    GameSupervisor
+    |> DynamicSupervisor.which_children()
+    |> Enum.find_value({:error, :not_found}, fn {_id, room_pid, :supervisor, _modules} ->
+      case Supervisor.which_children(room_pid) do
+        [{GameServer, ^game_pid, :worker, _}, {PlayerSupervisor, player_pid, :supervisor, _}] ->
+          {:ok, player_pid}
+
+        children ->
+          if Enum.any?(children, fn {id, pid, _type, _modules} ->
+               id == GameServer and pid == game_pid
+             end) do
+            case Enum.find(children, fn {id, _pid, _type, _modules} -> id == PlayerSupervisor end) do
+              {PlayerSupervisor, player_pid, :supervisor, _} -> {:ok, player_pid}
+              _ -> nil
+            end
+          end
+      end
+    end)
   end
 end

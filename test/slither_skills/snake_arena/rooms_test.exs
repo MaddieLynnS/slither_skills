@@ -47,6 +47,21 @@ defmodule SlitherSkills.SnakeArena.RoomsTest do
     assert Rooms.state({:missing_room, make_ref()}) == {:error, :not_found}
   end
 
+  test "joinable rooms exclude finished rooms", %{room_id: room_id} do
+    {:ok, _waiting_supervisor} =
+      Rooms.start(room_id, bot_count: 0, tick_interval: 60_000, game_opts: [fruit_count: 0])
+
+    finished_id = {:finished_room, make_ref()}
+    on_exit(fn -> Rooms.stop(finished_id) end)
+
+    {:ok, _finished_supervisor} =
+      Rooms.start(finished_id, bot_count: 0, tick_interval: 60_000, game_opts: [fruit_count: 0])
+
+    assert :ok = Rooms.stop(finished_id)
+    assert Enum.any?(Rooms.joinable(), &(&1.id == room_id))
+    refute Enum.any?(Rooms.joinable(), &(&1.id == finished_id))
+  end
+
   test "creates generated rooms, lists them, and publishes tick updates" do
     {:ok, generated_id, _room_supervisor} =
       Rooms.create(
@@ -134,6 +149,38 @@ defmodule SlitherSkills.SnakeArena.RoomsTest do
     assert map_size(initial.snakes) == 5
     assert initial.status == :running
     assert updated.tick == 1
+  end
+
+  test "a human-created room waits for the creator's first safe direction", %{
+    room_id: room_id
+  } do
+    creator_id = {:human, make_ref()}
+
+    {:ok, _room_supervisor} =
+      Rooms.start(
+        room_id,
+        bot_count: 1,
+        tick_interval: 60_000,
+        wait_for_human: true,
+        starter_player_id: creator_id,
+        game_opts: [fruit_count: 0]
+      )
+
+    {:ok, game_pid} = Rooms.lookup(room_id)
+    assert :ok = GenServer.call(game_pid, {:player_join, creator_id, self()})
+    initial = GenServer.call(game_pid, :state)
+
+    send(game_pid, :tick)
+    _ = :sys.get_state(game_pid)
+    assert GenServer.call(game_pid, :state).tick == initial.tick
+
+    safe_direction = hd(Game.safe_directions(initial, initial.snakes[creator_id]))
+    GenServer.cast(game_pid, {:direction, creator_id, safe_direction})
+    _ = :sys.get_state(game_pid)
+    send(game_pid, :tick)
+    _ = :sys.get_state(game_pid)
+
+    assert GenServer.call(game_pid, :state).tick == initial.tick + 1
   end
 
   test "a bot joins the game through PlayerSupervisor", %{room_id: room_id} do

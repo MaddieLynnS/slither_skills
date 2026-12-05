@@ -28,17 +28,33 @@ defmodule SlitherSkills.SnakeArena.HumanPlayer do
     room_id = Keyword.fetch!(opts, :room_id)
     player_id = Keyword.fetch!(opts, :player_id)
     game_pid = Keyword.fetch!(opts, :game_pid)
+    owner = Keyword.get(opts, :owner)
 
     case Elixir.Registry.register(PlayerRegistry, {room_id, player_id}, :human) do
       {:ok, _owner} ->
-        case GenServer.call(game_pid, {:player_join, player_id, self()}) do
-          :ok -> {:ok, %{room_id: room_id, player_id: player_id, game_pid: game_pid}}
-          reason -> {:stop, reason}
+        case GenServer.call(game_pid, {:player_join, player_id, self(), :human}) do
+          :ok ->
+            owner_ref = if is_pid(owner), do: Process.monitor(owner)
+
+            {:ok,
+             %{room_id: room_id, player_id: player_id, game_pid: game_pid, owner_ref: owner_ref}}
+
+          reason ->
+            {:stop, reason}
         end
 
       {:error, reason} ->
         {:stop, reason}
     end
+  end
+
+  def child_spec(opts) do
+    %{
+      id: {__MODULE__, Keyword.fetch!(opts, :player_id)},
+      start: {__MODULE__, :start_link, [opts]},
+      type: :worker,
+      restart: :temporary
+    }
   end
 
   @impl true
@@ -55,7 +71,13 @@ defmodule SlitherSkills.SnakeArena.HumanPlayer do
   end
 
   @impl true
+  def handle_info({:DOWN, owner_ref, :process, _owner, _reason}, %{owner_ref: owner_ref} = state) do
+    {:stop, :normal, state}
+  end
+
+  @impl true
   def handle_call(:rejoin, _from, state) do
-    {:reply, GenServer.call(state.game_pid, {:player_join, state.player_id, self()}), state}
+    {:reply, GenServer.call(state.game_pid, {:player_join, state.player_id, self(), :human}),
+     state}
   end
 end

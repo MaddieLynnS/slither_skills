@@ -23,7 +23,7 @@ defmodule SlitherSkills.SnakeArena.BotPlayer do
 
     case Elixir.Registry.register(PlayerRegistry, {room_id, player_id}, :bot) do
       {:ok, _owner} ->
-        case GenServer.call(game_pid, {:player_join, player_id, self()}) do
+        case GenServer.call(game_pid, {:player_join, player_id, self(), :bot}) do
           :ok -> {:ok, %{room_id: room_id, player_id: player_id, game_pid: game_pid}}
           reason -> {:stop, reason}
         end
