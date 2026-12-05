@@ -4,6 +4,7 @@ defmodule SlitherSkills.SnakeArena.PlayerSupervisor do
   use DynamicSupervisor
 
   alias SlitherSkills.SnakeArena.BotPlayer
+  alias SlitherSkills.SnakeArena.HumanPlayer
   alias SlitherSkills.SnakeArena.Registry, as: RoomRegistry
 
   @doc false
@@ -27,6 +28,12 @@ defmodule SlitherSkills.SnakeArena.PlayerSupervisor do
   @spec start_bot(pid(), keyword()) :: DynamicSupervisor.on_start_child()
   def start_bot(supervisor, opts) do
     DynamicSupervisor.start_child(supervisor, {BotPlayer, opts})
+  end
+
+  @doc "Starts a human player under this room's player supervisor."
+  @spec start_human(pid(), keyword()) :: DynamicSupervisor.on_start_child()
+  def start_human(supervisor, opts) do
+    DynamicSupervisor.start_child(supervisor, {HumanPlayer, opts})
   end
 
   @doc "Stops a player process managed by this supervisor."

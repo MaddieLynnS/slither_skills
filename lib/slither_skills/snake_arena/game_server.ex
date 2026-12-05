@@ -91,7 +91,9 @@ defmodule SlitherSkills.SnakeArena.GameServer do
 
   @impl true
   def handle_call({:player_join, player_id, player_pid}, _from, state) do
-    {:reply, :ok, join_player(state, player_id, player_pid)}
+    next_state = join_player(state, player_id, player_pid)
+    broadcast_join(state, next_state)
+    {:reply, :ok, next_state}
   end
 
   @impl true
@@ -105,7 +107,9 @@ defmodule SlitherSkills.SnakeArena.GameServer do
 
   @impl true
   def handle_info({:player_join, player_id, player_pid}, state) do
-    {:noreply, join_player(state, player_id, player_pid)}
+    next_state = join_player(state, player_id, player_pid)
+    broadcast_join(state, next_state)
+    {:noreply, next_state}
   end
 
   @impl true
@@ -175,6 +179,9 @@ defmodule SlitherSkills.SnakeArena.GameServer do
   defp join_player(state, player_id, player_pid) do
     case Map.get(state.players, player_id) do
       ^player_pid ->
+        game = add_player_snake(state.game, player_id)
+        state = %{state | game: game}
+        send_player_request(state, player_id)
         state
 
       _old_pid ->
@@ -190,6 +197,12 @@ defmodule SlitherSkills.SnakeArena.GameServer do
 
         send_player_request(state, player_id)
         state
+    end
+  end
+
+  defp broadcast_join(previous_state, next_state) do
+    if previous_state.game != next_state.game do
+      broadcast_game(next_state.room_id, next_state.game)
     end
   end
 
