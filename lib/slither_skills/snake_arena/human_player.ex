@@ -19,10 +19,6 @@ defmodule SlitherSkills.SnakeArena.HumanPlayer do
   @spec direction(pid(), atom()) :: :ok
   def direction(player_pid, direction), do: GenServer.cast(player_pid, {:direction, direction})
 
-  @doc "Requests a fresh snake for this player after death."
-  @spec rejoin(pid()) :: :ok | {:error, term()}
-  def rejoin(player_pid), do: GenServer.call(player_pid, :rejoin)
-
   @impl true
   def init(opts) do
     room_id = Keyword.fetch!(opts, :room_id)
@@ -73,11 +69,5 @@ defmodule SlitherSkills.SnakeArena.HumanPlayer do
   @impl true
   def handle_info({:DOWN, owner_ref, :process, _owner, _reason}, %{owner_ref: owner_ref} = state) do
     {:stop, :normal, state}
-  end
-
-  @impl true
-  def handle_call(:rejoin, _from, state) do
-    {:reply, GenServer.call(state.game_pid, {:player_join, state.player_id, self(), :human}),
-     state}
   end
 end

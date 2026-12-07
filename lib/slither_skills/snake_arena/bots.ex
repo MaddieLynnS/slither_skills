@@ -120,8 +120,8 @@ defmodule SlitherSkills.SnakeArena.Bots do
   end
 
   defp playable_positions(game) do
-    for x <- 1..(game.width - 2),
-        y <- 1..(game.height - 2),
+    for x <- 0..(game.width - 1),
+        y <- 0..(game.height - 1),
         do: {x, y}
   end
 

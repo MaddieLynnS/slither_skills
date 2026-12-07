@@ -51,18 +51,6 @@ defmodule SlitherSkillsWeb.GameLive do
     {:noreply, socket}
   end
 
-  @impl true
-  def handle_event("rejoin", _params, socket) do
-    case socket.assigns.player_pid && HumanPlayer.rejoin(socket.assigns.player_pid) do
-      :ok ->
-        {:ok, game} = Rooms.state(socket.assigns.room_id)
-        {:noreply, assign_game(assign(socket, player_dead: false), game)}
-
-      _ ->
-        {:noreply, put_flash(socket, :error, "Unable to rejoin this game.")}
-    end
-  end
-
   defp subscribe(room_id) do
     Phoenix.PubSub.subscribe(SlitherSkills.PubSub, Registry.topic(room_id))
   end
@@ -202,10 +190,9 @@ defmodule SlitherSkillsWeb.GameLive do
         >
           <div>
             <h2 class="font-bold">Your snake was eliminated.</h2>
-            <p class="text-sm">You can rejoin this game with a new snake or return to the lobby.</p>
+            <p class="text-sm">Return to the lobby to choose another game.</p>
           </div>
           <div class="flex gap-2 sm:ml-auto">
-            <button class="btn btn-warning btn-sm" phx-click="rejoin">Rejoin Game</button>
             <a class="btn btn-ghost btn-sm" href={~p"/"}>Back to Lobby</a>
           </div>
         </div>

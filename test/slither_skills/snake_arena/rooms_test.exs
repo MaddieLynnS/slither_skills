@@ -308,6 +308,79 @@ defmodule SlitherSkills.SnakeArena.RoomsTest do
     assert await_room(room_id, 200) == :error
   end
 
+  test "respawns a bot while a human snake remains alive", %{room_id: room_id} do
+    human_id = {:human, make_ref()}
+
+    {:ok, _room_supervisor} =
+      Rooms.start(
+        room_id,
+        bot_count: 1,
+        tick_interval: 60_000,
+        bot_respawn_interval: 20,
+        finished_timeout: 60_000,
+        game_opts: [fruit_count: 0]
+      )
+
+    {:ok, game_pid} = Rooms.lookup(room_id)
+    assert :ok = GenServer.call(game_pid, {:player_join, human_id, self(), :human})
+    state = :sys.get_state(game_pid)
+    bot_id = Enum.find_value(state.player_types, fn {id, :bot} -> id end)
+
+    :sys.replace_state(game_pid, fn current ->
+      dead_bot = %{current.game.snakes[bot_id] | status: :dead}
+
+      human = %{
+        current.game.snakes[human_id]
+        | body: [{10, 10}, {9, 10}, {8, 10}],
+          direction: :right
+      }
+
+      snakes =
+        current.game.snakes
+        |> Map.put(bot_id, dead_bot)
+        |> Map.put(human_id, human)
+
+      game = %{current.game | snakes: snakes}
+      %{current | game: game}
+    end)
+
+    send(game_pid, :tick)
+    _ = :sys.get_state(game_pid)
+    assert await_respawn(game_pid, 30) == :ok
+  end
+
+  test "does not respawn bots after the human snake dies", %{room_id: room_id} do
+    human_id = {:human, make_ref()}
+
+    {:ok, _room_supervisor} =
+      Rooms.start(
+        room_id,
+        bot_count: 1,
+        tick_interval: 60_000,
+        bot_respawn_interval: 20,
+        finished_timeout: 60_000,
+        game_opts: [fruit_count: 0]
+      )
+
+    {:ok, game_pid} = Rooms.lookup(room_id)
+    assert :ok = GenServer.call(game_pid, {:player_join, human_id, self(), :human})
+    state = :sys.get_state(game_pid)
+    bot_id = Enum.find_value(state.player_types, fn {id, :bot} -> id end)
+
+    :sys.replace_state(game_pid, fn current ->
+      snakes =
+        current.game.snakes
+        |> Map.update!(bot_id, &%{&1 | status: :dead})
+        |> Map.update!(human_id, &%{&1 | status: :dead})
+
+      %{current | game: %{current.game | snakes: snakes}}
+    end)
+
+    send(game_pid, :tick)
+    _ = :sys.get_state(game_pid)
+    assert await_respawn(game_pid, 10) == :error
+  end
+
   defp child_pid(supervisor, child_module) do
     {^child_module, pid, _type, _modules} =
       Enum.find(Supervisor.which_children(supervisor), fn {id, _pid, _type, _modules} ->
@@ -393,4 +466,22 @@ defmodule SlitherSkills.SnakeArena.RoomsTest do
   end
 
   defp await_snake_status(_room_id, _player_id, _status, 0), do: :error
+
+  defp await_respawn(_game_pid, 0), do: :error
+
+  defp await_respawn(game_pid, attempts) do
+    state = :sys.get_state(game_pid)
+
+    if Enum.any?(state.player_types, fn
+         {{:bot, :respawn, _number}, :bot} -> true
+         _ -> false
+       end) do
+      :ok
+    else
+      receive do
+      after
+        10 -> await_respawn(game_pid, attempts - 1)
+      end
+    end
+  end
 end

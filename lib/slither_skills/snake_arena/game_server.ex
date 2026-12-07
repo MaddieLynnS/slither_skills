@@ -12,11 +12,13 @@ defmodule SlitherSkills.SnakeArena.GameServer do
   alias SlitherSkills.SnakeArena.Bots
   alias SlitherSkills.SnakeArena.Colors
   alias SlitherSkills.SnakeArena.Game
+  alias SlitherSkills.SnakeArena.Rooms
   alias SlitherSkills.SnakeArena.Registry, as: RoomRegistry
   alias SlitherSkills.SnakeArena.Snake
 
   @directions [:up, :down, :left, :right]
   @default_tick_interval 200
+  @default_bot_respawn_interval 5_000
   @default_finished_timeout 30_000
 
   @doc false
@@ -30,6 +32,7 @@ defmodule SlitherSkills.SnakeArena.GameServer do
     room_supervisor = Keyword.fetch!(opts, :room_supervisor)
     tick_interval = Keyword.get(opts, :tick_interval, @default_tick_interval)
     finished_timeout = Keyword.get(opts, :finished_timeout, @default_finished_timeout)
+    bot_respawn_interval = Keyword.get(opts, :bot_respawn_interval, @default_bot_respawn_interval)
     awaiting_first_input = Keyword.get(opts, :wait_for_human, false)
     starter_player_id = Keyword.get(opts, :starter_player_id)
     seed = Keyword.get(opts, :seed, :erlang.unique_integer([:positive]))
@@ -59,6 +62,8 @@ defmodule SlitherSkills.SnakeArena.GameServer do
            player_refs: %{},
            directions: %{},
            player_types: %{},
+           bot_respawn_interval: bot_respawn_interval,
+           bot_respawn_timer_ref: nil,
            awaiting_first_input: awaiting_first_input,
            starter_player_id: starter_player_id
          }}
@@ -81,6 +86,7 @@ defmodule SlitherSkills.SnakeArena.GameServer do
   @impl true
   def handle_call(:stop, _from, state) do
     cancel_timer(state.timer_ref)
+    cancel_timer(state.bot_respawn_timer_ref)
     game = %{state.game | status: :finished}
     broadcast_game(state.room_id, game)
     finished_timer_ref = Process.send_after(self(), :finished_timeout, state.finished_timeout)
@@ -91,6 +97,7 @@ defmodule SlitherSkills.SnakeArena.GameServer do
        | game: game,
          timer_ref: nil,
          finished_timer_ref: finished_timer_ref,
+         bot_respawn_timer_ref: nil,
          directions: %{}
      }}
   end
@@ -146,6 +153,7 @@ defmodule SlitherSkills.SnakeArena.GameServer do
 
     game = Game.tick(state.game, direction_picker, &random_fruit_choice/2)
     broadcast_game(state.room_id, game)
+    state = %{state | game: game, directions: %{}} |> maybe_schedule_bot_respawn()
 
     if game.status == :finished do
       cancel_timer(state.timer_ref)
@@ -157,12 +165,29 @@ defmodule SlitherSkills.SnakeArena.GameServer do
          | game: game,
            timer_ref: nil,
            finished_timer_ref: finished_timer_ref,
-           directions: %{}
+           directions: %{},
+           bot_respawn_timer_ref: nil
        }}
     else
       timer_ref = schedule_tick(state.tick_interval)
-      state = %{state | game: game, timer_ref: timer_ref, directions: %{}}
+      state = %{state | timer_ref: timer_ref}
       request_player_directions(state)
+      {:noreply, state}
+    end
+  end
+
+  @impl true
+  def handle_info(:respawn_bot, state) do
+    state = %{state | bot_respawn_timer_ref: nil}
+
+    if human_alive?(state) and not bot_alive?(state) and state.game.status != :finished do
+      bot_id = {:bot, :respawn, :erlang.unique_integer([:positive])}
+      room_id = state.room_id
+      seed = :erlang.unique_integer([:positive])
+
+      spawn(fn -> Rooms.start_bot(room_id, bot_id, seed) end)
+      {:noreply, state}
+    else
       {:noreply, state}
     end
   end
@@ -267,6 +292,33 @@ defmodule SlitherSkills.SnakeArena.GameServer do
         %Snake{} = snake -> direction in Game.safe_directions(state.game, snake)
         nil -> false
       end
+  end
+
+  defp maybe_schedule_bot_respawn(%{bot_respawn_timer_ref: ref} = state) when not is_nil(ref),
+    do: state
+
+  defp maybe_schedule_bot_respawn(state) do
+    if human_alive?(state) and not bot_alive?(state) and state.game.status != :finished do
+      %{
+        state
+        | bot_respawn_timer_ref:
+            Process.send_after(self(), :respawn_bot, state.bot_respawn_interval)
+      }
+    else
+      state
+    end
+  end
+
+  defp human_alive?(state) do
+    Enum.any?(state.game.snakes, fn {id, snake} ->
+      Map.get(state.player_types, id) == :human and snake.status == :alive
+    end)
+  end
+
+  defp bot_alive?(state) do
+    Enum.any?(state.game.snakes, fn {id, snake} ->
+      Map.get(state.player_types, id) == :bot and snake.status == :alive
+    end)
   end
 
   defp mark_player_dead(game, player_id) do

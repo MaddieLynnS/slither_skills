@@ -5,7 +5,6 @@ defmodule SlitherSkills.SnakeArena.PlayerInfrastructureTest do
   alias SlitherSkills.SnakeArena.PlayerSupervisor
   alias SlitherSkills.SnakeArena.GameServer
   alias SlitherSkills.SnakeArena.HumanPlayer
-  alias SlitherSkills.SnakeArena.Snake
 
   test "starts and looks up a bot within a room" do
     supervisor = start_supervised!({PlayerSupervisor, []})
@@ -83,7 +82,7 @@ defmodule SlitherSkills.SnakeArena.PlayerInfrastructureTest do
     assert PlayerRegistry.lookup(second_room, player_id) == {:ok, second_pid}
   end
 
-  test "a human player forwards directions and can rejoin after death" do
+  test "a human player forwards directions" do
     supervisor = start_supervised!({PlayerSupervisor, []})
     room_id = {:human_player_test, make_ref()}
     player_id = {:human, make_ref()}
@@ -109,17 +108,6 @@ defmodule SlitherSkills.SnakeArena.PlayerInfrastructureTest do
     assert :ok = HumanPlayer.direction(player_pid, :up)
 
     assert await_game_direction(game_pid, player_id, :up, 20) == :ok
-
-    :sys.replace_state(game_pid, fn state ->
-      snake = state.game.snakes[player_id]
-      dead_snake = %{snake | status: :dead}
-      %{state | game: %{state.game | snakes: Map.put(state.game.snakes, player_id, dead_snake)}}
-    end)
-
-    assert :ok = HumanPlayer.rejoin(player_pid)
-    {:ok, game_state} = await_game_state(game_pid, player_id, 20)
-    assert %Snake{status: :alive, body: body} = game_state.snakes[player_id]
-    assert length(body) == Snake.base_length()
   end
 
   defp stop_if_started(pid) do
@@ -156,21 +144,6 @@ defmodule SlitherSkills.SnakeArena.PlayerInfrastructureTest do
       receive do
       after
         10 -> await_game_direction(game_pid, player_id, direction, attempts - 1)
-      end
-    end
-  end
-
-  defp await_game_state(_game_pid, _player_id, 0), do: :error
-
-  defp await_game_state(game_pid, player_id, attempts) do
-    state = :sys.get_state(game_pid)
-
-    if match?(%Snake{status: :alive}, state.game.snakes[player_id]) do
-      {:ok, state.game}
-    else
-      receive do
-      after
-        10 -> await_game_state(game_pid, player_id, attempts - 1)
       end
     end
   end

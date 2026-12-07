@@ -35,7 +35,7 @@ defmodule SlitherSkills.SnakeArena.GameTest do
   end
 
   test "a snake dies when it reaches the outer border" do
-    game = game_with([snake(:one, [{1, 3}, {2, 3}, {3, 3}], :left)])
+    game = game_with([snake(:one, [{0, 3}, {1, 3}, {2, 3}], :left)])
     dead = Game.tick(game, &keep_direction/3, &no_fruit/2)
     updated = Game.tick(dead, &keep_direction/3, &no_fruit/2)
 
@@ -124,7 +124,7 @@ defmodule SlitherSkills.SnakeArena.GameTest do
     assert game.status == :waiting
     assert Game.tick(game, &keep_direction/3, &no_fruit/2) == game
 
-    running = Game.add_snake(game, snake(:one, [{1, 3}], :left))
+    running = Game.add_snake(game, snake(:one, [{0, 3}], :left))
     dead = Game.tick(running, &keep_direction/3, &no_fruit/2)
     finished = Game.tick(dead, &keep_direction/3, &no_fruit/2)
     assert finished.status == :finished
@@ -162,7 +162,7 @@ defmodule SlitherSkills.SnakeArena.GameTest do
   end
 
   test "a bot keeps its direction when no safe direction exists" do
-    game = game_with([snake(:one, [{1, 1}], :up)], %{}, width: 3, height: 3)
+    game = game_with([snake(:one, [{0, 0}], :up)], %{}, width: 1, height: 1)
     picker = Bots.direction_picker(fn _choices -> flunk("should not choose a direction") end)
 
     dead = Game.tick(game, picker, &no_fruit/2)

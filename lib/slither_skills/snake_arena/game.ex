@@ -2,8 +2,8 @@ defmodule SlitherSkills.SnakeArena.Game do
   @moduledoc """
   The immutable state and pure rules for one Snake Arena game.
 
-  Snake bodies are ordered from head to tail. Coordinates on the outer border
-  are invalid, so the playable cells are `1..width - 2` by `1..height - 2`.
+  Snake bodies are ordered from head to tail. Coordinates from `0..width - 1`
+  by `0..height - 1` are playable.
   """
 
   alias SlitherSkills.SnakeArena.Colors
@@ -274,8 +274,8 @@ defmodule SlitherSkills.SnakeArena.Game do
       |> Kernel.++(Enum.map(Map.values(fruits), & &1.position))
       |> MapSet.new()
 
-    for x <- 1..(game.width - 2),
-        y <- 1..(game.height - 2),
+    for x <- 0..(game.width - 1),
+        y <- 0..(game.height - 1),
         {x, y} not in occupied,
         do: {x, y}
   end
@@ -288,7 +288,7 @@ defmodule SlitherSkills.SnakeArena.Game do
   end
 
   defp in_playable_area?(game, {x, y}),
-    do: x > 0 and x < game.width - 1 and y > 0 and y < game.height - 1
+    do: x >= 0 and x < game.width and y >= 0 and y < game.height
 
   defp move_head(%Snake{body: [{x, y} | _]}, :up), do: {x, y - 1}
   defp move_head(%Snake{body: [{x, y} | _]}, :down), do: {x, y + 1}

@@ -34,7 +34,9 @@ defmodule SlitherSkills.SnakeArena.Rooms do
   @doc "Starts or returns a human player process for a room."
   @spec join_human(term(), term(), pid()) :: {:ok, pid()} | {:error, term()}
   def join_human(room_id, player_id, owner_pid) do
-    with {:ok, game_pid} <- lookup(room_id),
+    with {:ok, %{status: status}} <- state(room_id),
+         true <- status != :finished,
+         {:ok, game_pid} <- lookup(room_id),
          {:ok, player_supervisor} <- player_supervisor_for(game_pid) do
       opts = [
         room_id: room_id,
@@ -48,6 +50,23 @@ defmodule SlitherSkills.SnakeArena.Rooms do
         {:error, {:already_started, player_pid}} -> {:ok, player_pid}
         error -> error
       end
+    else
+      false -> {:error, :finished}
+      error -> error
+    end
+  end
+
+  @doc "Starts a replacement bot under a room's player supervisor."
+  @spec start_bot(term(), term(), term()) :: {:ok, pid()} | {:error, term()}
+  def start_bot(room_id, player_id, seed) do
+    with {:ok, game_pid} <- lookup(room_id),
+         {:ok, player_supervisor} <- player_supervisor_for(game_pid) do
+      PlayerSupervisor.start_bot(player_supervisor,
+        room_id: room_id,
+        player_id: player_id,
+        game_pid: game_pid,
+        seed: seed
+      )
     end
   end
 
