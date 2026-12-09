@@ -128,6 +128,9 @@ defmodule SlitherSkillsWeb.GameLive do
     |> Enum.sort_by(fn {{x, y}, _kind} -> {y, x} end)
   end
 
+  defp active_head?({:snake, :head, _color, true}), do: true
+  defp active_head?(_kind), do: false
+
   defp cell_class(:empty),
     do: "h-5 w-5 border border-base-300/40 bg-base-100 sm:h-6 sm:w-6 lg:h-7 lg:w-7"
 
@@ -143,7 +146,7 @@ defmodule SlitherSkillsWeb.GameLive do
 
   defp cell_class({:snake, :head, _color, true}),
     do:
-      "h-5 w-5 rounded-sm bg-black ring-4 ring-primary dark:bg-white sm:h-6 sm:w-6 lg:h-7 lg:w-7"
+      "relative h-5 w-5 rounded-sm bg-black ring-4 ring-primary dark:bg-white sm:h-6 sm:w-6 lg:h-7 lg:w-7"
 
   defp cell_class({:snake, :head, color, false}), do: cell_class({:snake, :head, color})
 
@@ -192,20 +195,20 @@ defmodule SlitherSkillsWeb.GameLive do
         <a class="btn btn-primary" href={~p"/"}>Back to Lobby</a>
       </div>
 
-      <div :if={not @room_missing} class="-mt-8 space-y-4">
+      <div :if={not @room_missing} class="-mt-6 space-y-4">
         <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <a class="link link-primary text-sm" href={~p"/"}>← Back to Lobby</a>
             <h1 class="mt-2 font-mono text-2xl font-black">Game{@room_id}</h1>
-            <p class="mt-1 text-base-content/70">
-              Tick {@game.tick} · <span class="font-semibold">{status_label(@game.status)}</span>
-            </p>
           </div>
           <div class="text-sm text-base-content/60">
             {@game.width} × {@game.height} arena · {map_size(@game.snakes)} snakes · {map_size(
               @game.fruits
             )} fruits
           </div>
+          <p class="mt-1 text-base-content/70">
+            Tick {@game.tick} · <span class="font-semibold">{status_label(@game.status)}</span>
+          </p>
         </div>
 
         <div
@@ -241,7 +244,15 @@ defmodule SlitherSkillsWeb.GameLive do
             style={"grid-template-columns: repeat(#{@game.width}, minmax(0, 1fr));"}
             aria-label="Snake game board"
           >
-            <div :for={{_position, kind} <- @cells} class={cell_class(kind)}></div>
+            <div :for={{_position, kind} <- @cells} class={cell_class(kind)}>
+              <span
+                :if={@awaiting_input and active_head?(kind)}
+                class="absolute left-1/2 top-full z-30 flex -translate-x-1/2 flex-col items-center text-sm font-black text-base-content drop-shadow-sm"
+              >
+                <span class="text-xl leading-4">↑</span>
+                <span>You</span>
+              </span>
+            </div>
           </div>
         </div>
 
