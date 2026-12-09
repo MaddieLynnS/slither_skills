@@ -3,7 +3,7 @@ defmodule SlitherSkillsWeb.PageControllerTest do
 
   test "GET / renders the game lobby", %{conn: conn} do
     conn = get(conn, ~p"/")
-    assert html_response(conn, 200) =~ "Game Lobby"
+    assert html_response(conn, 200) =~ "Player Lobby"
     assert conn.resp_body =~ "Create Game"
   end
 

@@ -62,6 +62,7 @@ defmodule SlitherSkills.SnakeArena.GameServer do
            player_refs: %{},
            directions: %{},
            player_types: %{},
+           waiting_for_input: MapSet.new(),
            bot_respawn_interval: bot_respawn_interval,
            bot_respawn_timer_ref: nil,
            awaiting_first_input: awaiting_first_input,
@@ -118,6 +119,7 @@ defmodule SlitherSkills.SnakeArena.GameServer do
   def handle_cast({:direction, player_id, direction}, state) do
     if Map.has_key?(state.players, player_id) and direction in @directions do
       state = %{state | directions: Map.put(state.directions, player_id, direction)}
+      state = mark_player_ready(state, player_id, direction)
 
       if should_start_after_input?(state, player_id, direction) do
         {:noreply,
@@ -151,7 +153,9 @@ defmodule SlitherSkills.SnakeArena.GameServer do
       Map.get(state.directions, snake.id, snake.direction)
     end
 
-    game = Game.tick(state.game, direction_picker, &random_fruit_choice/2)
+    game =
+      Game.tick(state.game, direction_picker, &random_fruit_choice/2, state.waiting_for_input)
+
     broadcast_game(state.room_id, game)
     state = %{state | game: game, directions: %{}} |> maybe_schedule_bot_respawn()
 
@@ -214,6 +218,7 @@ defmodule SlitherSkills.SnakeArena.GameServer do
            | players: players,
              player_refs: player_refs,
              player_types: Map.delete(state.player_types, player_id),
+             waiting_for_input: MapSet.delete(state.waiting_for_input, player_id),
              game: game
          }}
 
@@ -256,7 +261,9 @@ defmodule SlitherSkills.SnakeArena.GameServer do
         state = %{
           state
           | game: game,
-            player_types: Map.put(state.player_types, player_id, player_type)
+            player_types: Map.put(state.player_types, player_id, player_type),
+            waiting_for_input:
+              maybe_wait_for_human(state.waiting_for_input, player_id, player_type)
         }
 
         send_player_request(state, player_id)
@@ -271,7 +278,9 @@ defmodule SlitherSkills.SnakeArena.GameServer do
           | game: game,
             players: Map.put(state.players, player_id, player_pid),
             player_refs: Map.put(state.player_refs, monitor_ref, {player_id, player_pid}),
-            player_types: Map.put(state.player_types, player_id, player_type)
+            player_types: Map.put(state.player_types, player_id, player_type),
+            waiting_for_input:
+              maybe_wait_for_human(state.waiting_for_input, player_id, player_type)
         }
 
         send_player_request(state, player_id)
@@ -293,6 +302,28 @@ defmodule SlitherSkills.SnakeArena.GameServer do
         nil -> false
       end
   end
+
+  defp mark_player_ready(state, player_id, direction) do
+    if MapSet.member?(state.waiting_for_input, player_id) and
+         safe_direction?(state, player_id, direction) do
+      %{state | waiting_for_input: MapSet.delete(state.waiting_for_input, player_id)}
+    else
+      state
+    end
+  end
+
+  defp safe_direction?(state, player_id, direction) do
+    case Map.get(state.game.snakes, player_id) do
+      %Snake{} = snake -> direction in Game.safe_directions(state.game, snake)
+      nil -> false
+    end
+  end
+
+  defp maybe_wait_for_human(waiting_for_input, player_id, :human),
+    do: MapSet.put(waiting_for_input, player_id)
+
+  defp maybe_wait_for_human(waiting_for_input, _player_id, _player_type),
+    do: waiting_for_input
 
   defp maybe_schedule_bot_respawn(%{bot_respawn_timer_ref: ref} = state) when not is_nil(ref),
     do: state

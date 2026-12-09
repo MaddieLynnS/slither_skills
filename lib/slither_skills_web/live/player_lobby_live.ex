@@ -9,7 +9,7 @@ defmodule SlitherSkillsWeb.PlayerLobbyLive do
   def mount(_params, _session, socket) do
     socket =
       socket
-      |> assign(:page_title, "Game Lobby")
+      |> assign(:page_title, "Slither Skills Lobby")
       |> assign(:rooms, Rooms.joinable())
       |> assign(:player_id, new_player_id())
 

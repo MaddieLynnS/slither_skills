@@ -9,7 +9,7 @@ defmodule SlitherSkillsWeb.LobbyLive do
   def mount(_params, _session, socket) do
     socket =
       socket
-      |> assign(:page_title, "Game Lobby")
+      |> assign(:page_title, "Admin Lobby")
       |> assign(:rooms, Rooms.list())
 
     if connected?(socket), do: schedule_refresh()

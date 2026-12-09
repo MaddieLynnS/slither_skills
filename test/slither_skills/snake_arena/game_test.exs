@@ -170,6 +170,16 @@ defmodule SlitherSkills.SnakeArena.GameTest do
     assert dead.snakes.one.status == :dead
   end
 
+  test "a frozen snake remains visible without moving" do
+    human = snake(:human, [{3, 3}, {2, 3}, {1, 3}], :right)
+    game = game_with([human])
+
+    updated = Game.tick(game, &keep_direction/3, &no_fruit/2, MapSet.new([:human]))
+
+    assert updated.snakes.human.body == human.body
+    assert updated.tick == 1
+  end
+
   test "a new bot game contains five non-overlapping bots" do
     choose_first = fn choices -> hd(choices) end
     game = Bots.new_game(random_fun: choose_first)

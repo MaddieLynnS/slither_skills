@@ -183,6 +183,35 @@ defmodule SlitherSkills.SnakeArena.RoomsTest do
     assert GenServer.call(game_pid, :state).tick == initial.tick + 1
   end
 
+  test "a human joining a running room stays still until giving a direction", %{
+    room_id: room_id
+  } do
+    human_id = {:human, make_ref()}
+
+    {:ok, _room_supervisor} =
+      Rooms.start(room_id, bot_count: 1, tick_interval: 60_000, game_opts: [fruit_count: 0])
+
+    {:ok, game_pid} = Rooms.lookup(room_id)
+    send(game_pid, :tick)
+    _ = :sys.get_state(game_pid)
+
+    assert :ok = GenServer.call(game_pid, {:player_join, human_id, self(), :human})
+    before_input = GenServer.call(game_pid, :state).snakes[human_id].body
+
+    send(game_pid, :tick)
+    _ = :sys.get_state(game_pid)
+    assert GenServer.call(game_pid, :state).snakes[human_id].body == before_input
+
+    state = GenServer.call(game_pid, :state)
+    direction = hd(Game.safe_directions(state, state.snakes[human_id]))
+    GenServer.cast(game_pid, {:direction, human_id, direction})
+    _ = :sys.get_state(game_pid)
+    send(game_pid, :tick)
+    _ = :sys.get_state(game_pid)
+
+    refute GenServer.call(game_pid, :state).snakes[human_id].body == before_input
+  end
+
   test "a bot joins the game through PlayerSupervisor", %{room_id: room_id} do
     {:ok, _room_supervisor} =
       Rooms.start(room_id, bot_count: 1, tick_interval: 60_000, game_opts: [fruit_count: 0])

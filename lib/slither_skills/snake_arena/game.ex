@@ -96,22 +96,27 @@ defmodule SlitherSkills.SnakeArena.Game do
   injected so tests can remain deterministic.
   """
   @spec tick(t(), direction_picker(), fruit_picker()) :: t()
-  def tick(%__MODULE__{status: status} = game, _direction_picker, _fruit_picker)
+  def tick(game, direction_picker, fruit_picker),
+    do: tick(game, direction_picker, fruit_picker, MapSet.new())
+
+  @doc "Advances living snakes while keeping the supplied snake IDs stationary."
+  @spec tick(t(), direction_picker(), fruit_picker(), MapSet.t()) :: t()
+  def tick(%__MODULE__{status: status} = game, _direction_picker, _fruit_picker, _frozen_ids)
       when status in [:waiting, :finished],
       do: game
 
-  def tick(%__MODULE__{} = game, direction_picker, fruit_picker) do
+  def tick(%__MODULE__{} = game, direction_picker, fruit_picker, frozen_ids) do
     game = remove_dead_snakes(game)
 
     if map_size(game.snakes) == 0 do
       %{game | status: :finished, tick: game.tick + 1}
     else
-      advance_tick(game, direction_picker, fruit_picker)
+      advance_tick(game, direction_picker, fruit_picker, frozen_ids)
     end
   end
 
-  defp advance_tick(%__MODULE__{} = game, direction_picker, fruit_picker) do
-    living_snakes = living_snakes(game)
+  defp advance_tick(%__MODULE__{} = game, direction_picker, fruit_picker, frozen_ids) do
+    living_snakes = living_snakes(game, frozen_ids)
 
     directions =
       Map.new(living_snakes, fn {id, snake} ->
@@ -131,7 +136,8 @@ defmodule SlitherSkills.SnakeArena.Game do
         {id, projected_body(snake, Map.fetch!(proposed_heads, id), growth_now)}
       end)
 
-    collision_ids = collision_ids(game, proposed_heads, projected_bodies)
+    collision_bodies = Map.merge(projected_bodies, frozen_bodies(game, frozen_ids))
+    collision_ids = collision_ids(game, proposed_heads, projected_bodies, collision_bodies)
 
     survivors =
       living_snakes
@@ -191,24 +197,34 @@ defmodule SlitherSkills.SnakeArena.Game do
     %{game | snakes: Map.filter(game.snakes, fn {_id, snake} -> snake.status != :dead end)}
   end
 
-  defp living_snakes(%__MODULE__{snakes: snakes}) do
-    Enum.filter(snakes, fn {_id, snake} -> snake.status == :alive end)
+  defp living_snakes(%__MODULE__{snakes: snakes}, frozen_ids) do
+    Enum.filter(snakes, fn {id, snake} ->
+      snake.status == :alive and not MapSet.member?(frozen_ids, id)
+    end)
   end
 
-  defp collision_ids(game, proposed_heads, projected_bodies) do
+  defp frozen_bodies(%__MODULE__{snakes: snakes}, frozen_ids) do
+    snakes
+    |> Enum.filter(fn {id, snake} ->
+      MapSet.member?(frozen_ids, id) and snake.status == :alive
+    end)
+    |> Map.new(fn {id, snake} -> {id, snake.body} end)
+  end
+
+  defp collision_ids(game, proposed_heads, moving_bodies, collision_bodies) do
     out_of_bounds =
       proposed_heads
       |> Enum.filter(fn {_id, position} -> not in_playable_area?(game, position) end)
       |> Enum.map(&elem(&1, 0))
 
     self_collisions =
-      projected_bodies
+      moving_bodies
       |> Enum.filter(fn {id, body} -> Map.fetch!(proposed_heads, id) in tl(body) end)
       |> Enum.map(&elem(&1, 0))
 
     body_collisions =
       for {id, head} <- proposed_heads,
-          {other_id, body} <- projected_bodies,
+          {other_id, body} <- collision_bodies,
           id != other_id,
           head in body,
           do: id
