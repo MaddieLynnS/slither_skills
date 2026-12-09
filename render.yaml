@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: slither-skills
+    runtime: elixir
+    buildCommand: bash build.sh
+    startCommand: _build/prod/rel/slither_skills/bin/server
+    healthCheckPath: /
+    envVars:
+      - key: SECRET_KEY_BASE
+        generateValue: true
