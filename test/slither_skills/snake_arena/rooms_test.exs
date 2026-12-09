@@ -378,6 +378,29 @@ defmodule SlitherSkills.SnakeArena.RoomsTest do
     assert await_respawn(game_pid, 30) == :ok
   end
 
+  test "adds bots periodically while a human snake remains alive", %{room_id: room_id} do
+    human_id = {:human, make_ref()}
+
+    {:ok, _room_supervisor} =
+      Rooms.start(
+        room_id,
+        bot_count: 1,
+        tick_interval: 60_000,
+        bot_respawn_interval: 20,
+        finished_timeout: 60_000,
+        game_opts: [fruit_count: 0]
+      )
+
+    {:ok, game_pid} = Rooms.lookup(room_id)
+    assert :ok = GenServer.call(game_pid, {:player_join, human_id, self(), :human})
+
+    send(game_pid, :tick)
+    _ = :sys.get_state(game_pid)
+
+    assert await_bot_count(game_pid, 2, 30) == :ok
+    assert await_bot_count(game_pid, 3, 30) == :ok
+  end
+
   test "does not respawn bots after the human snake dies", %{room_id: room_id} do
     human_id = {:human, make_ref()}
 
@@ -510,6 +533,26 @@ defmodule SlitherSkills.SnakeArena.RoomsTest do
       receive do
       after
         10 -> await_respawn(game_pid, attempts - 1)
+      end
+    end
+  end
+
+  defp await_bot_count(_game_pid, _count, 0), do: :error
+
+  defp await_bot_count(game_pid, count, attempts) do
+    state = :sys.get_state(game_pid)
+
+    bot_count =
+      Enum.count(state.player_types, fn {_id, player_type} ->
+        player_type == :bot
+      end)
+
+    if bot_count >= count do
+      :ok
+    else
+      receive do
+      after
+        10 -> await_bot_count(game_pid, count, attempts - 1)
       end
     end
   end

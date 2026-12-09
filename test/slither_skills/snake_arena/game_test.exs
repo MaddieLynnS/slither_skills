@@ -192,6 +192,17 @@ defmodule SlitherSkills.SnakeArena.GameTest do
     assert Enum.all?(snakes, &(&1.color in SlitherSkills.SnakeArena.Colors.all()))
   end
 
+  test "a human snake prefers a safe position in the top-left area" do
+    choose_first = fn choices -> hd(choices) end
+    game = Game.new(width: 20, height: 20, fruit_count: 0)
+
+    assert {:ok, human} = Bots.new_human_snake(game, :human, choose_first)
+    [{x, y} | _tail] = human.body
+
+    assert x <= div(game.width - 1, 4)
+    assert y <= div(game.height - 1, 4)
+  end
+
   test "twenty bots can be added without crashing" do
     choose_first = fn choices -> hd(choices) end
     game = Bots.new_game(bot_count: 20, random_fun: choose_first)

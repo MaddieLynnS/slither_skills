@@ -18,7 +18,7 @@ defmodule SlitherSkills.SnakeArena.GameServer do
 
   @directions [:up, :down, :left, :right]
   @default_tick_interval 200
-  @default_bot_respawn_interval 5_000
+  @default_bot_respawn_interval 10_000
   @default_finished_timeout 30_000
 
   @doc false
@@ -80,6 +80,11 @@ defmodule SlitherSkills.SnakeArena.GameServer do
   end
 
   @impl true
+  def handle_call(:waiting_for_input, _from, state) do
+    {:reply, state.waiting_for_input, state}
+  end
+
+  @impl true
   def handle_call(:stop, _from, %{game: %{status: :finished}} = state) do
     {:reply, :ok, state}
   end
@@ -112,6 +117,7 @@ defmodule SlitherSkills.SnakeArena.GameServer do
   def handle_call({:player_join, player_id, player_pid, player_type}, _from, state) do
     next_state = join_player(state, player_id, player_pid, player_type)
     broadcast_join(state, next_state)
+    broadcast_player_waiting(next_state, player_id, player_type)
     {:reply, :ok, next_state}
   end
 
@@ -119,7 +125,16 @@ defmodule SlitherSkills.SnakeArena.GameServer do
   def handle_cast({:direction, player_id, direction}, state) do
     if Map.has_key?(state.players, player_id) and direction in @directions do
       state = %{state | directions: Map.put(state.directions, player_id, direction)}
+      was_waiting = MapSet.member?(state.waiting_for_input, player_id)
       state = mark_player_ready(state, player_id, direction)
+
+      if was_waiting and not MapSet.member?(state.waiting_for_input, player_id) do
+        Phoenix.PubSub.broadcast(
+          SlitherSkills.PubSub,
+          RoomRegistry.topic(state.room_id),
+          {:player_ready, player_id}
+        )
+      end
 
       if should_start_after_input?(state, player_id, direction) do
         {:noreply,
@@ -141,6 +156,7 @@ defmodule SlitherSkills.SnakeArena.GameServer do
   def handle_info({:player_join, player_id, player_pid, player_type}, state) do
     next_state = join_player(state, player_id, player_pid, player_type)
     broadcast_join(state, next_state)
+    broadcast_player_waiting(next_state, player_id, player_type)
     {:noreply, next_state}
   end
 
@@ -184,13 +200,13 @@ defmodule SlitherSkills.SnakeArena.GameServer do
   def handle_info(:respawn_bot, state) do
     state = %{state | bot_respawn_timer_ref: nil}
 
-    if human_alive?(state) and not bot_alive?(state) and state.game.status != :finished do
+    if human_alive?(state) and state.game.status != :finished do
       bot_id = {:bot, :respawn, :erlang.unique_integer([:positive])}
       room_id = state.room_id
       seed = :erlang.unique_integer([:positive])
 
       spawn(fn -> Rooms.start_bot(room_id, bot_id, seed) end)
-      {:noreply, state}
+      {:noreply, maybe_schedule_bot_respawn(state)}
     else
       {:noreply, state}
     end
@@ -294,6 +310,16 @@ defmodule SlitherSkills.SnakeArena.GameServer do
     end
   end
 
+  defp broadcast_player_waiting(_state, _player_id, :bot), do: :ok
+
+  defp broadcast_player_waiting(state, player_id, :human) do
+    Phoenix.PubSub.broadcast(
+      SlitherSkills.PubSub,
+      RoomRegistry.topic(state.room_id),
+      {:player_waiting, player_id}
+    )
+  end
+
   defp should_start_after_input?(state, player_id, direction) do
     state.awaiting_first_input and
       player_id == state.starter_player_id and
@@ -329,7 +355,7 @@ defmodule SlitherSkills.SnakeArena.GameServer do
     do: state
 
   defp maybe_schedule_bot_respawn(state) do
-    if human_alive?(state) and not bot_alive?(state) and state.game.status != :finished do
+    if human_alive?(state) and state.game.status != :finished do
       %{
         state
         | bot_respawn_timer_ref:
@@ -343,12 +369,6 @@ defmodule SlitherSkills.SnakeArena.GameServer do
   defp human_alive?(state) do
     Enum.any?(state.game.snakes, fn {id, snake} ->
       Map.get(state.player_types, id) == :human and snake.status == :alive
-    end)
-  end
-
-  defp bot_alive?(state) do
-    Enum.any?(state.game.snakes, fn {id, snake} ->
-      Map.get(state.player_types, id) == :bot and snake.status == :alive
     end)
   end
 

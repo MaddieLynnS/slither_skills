@@ -18,7 +18,8 @@ defmodule SlitherSkillsWeb.GameLive do
         player_id: player_id,
         player_pid: nil,
         player_joined: false,
-        player_dead: false
+        player_dead: false,
+        awaiting_input: false
       )
 
     case Rooms.state(room_id) do
@@ -40,6 +41,24 @@ defmodule SlitherSkillsWeb.GameLive do
   @impl true
   def handle_info({:game_updated, game}, socket) do
     {:noreply, assign_game(socket, game)}
+  end
+
+  @impl true
+  def handle_info({:player_waiting, player_id}, socket) do
+    if socket.assigns.player_id == player_id do
+      {:noreply, assign(socket, :awaiting_input, true)}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  @impl true
+  def handle_info({:player_ready, player_id}, socket) do
+    if socket.assigns.player_id == player_id do
+      {:noreply, assign(socket, :awaiting_input, false)}
+    else
+      {:noreply, socket}
+    end
   end
 
   @impl true
@@ -76,7 +95,11 @@ defmodule SlitherSkillsWeb.GameLive do
       player_id ->
         case Rooms.join_human(socket.assigns.room_id, player_id, self()) do
           {:ok, player_pid} ->
-            assign(socket, player_pid: player_pid, player_joined: true)
+            assign(socket,
+              player_pid: player_pid,
+              player_joined: true,
+              awaiting_input: Rooms.waiting_for_input(socket.assigns.room_id, player_id)
+            )
 
           {:error, reason} ->
             put_flash(socket, :error, "Unable to join this game: #{inspect(reason)}")
@@ -118,8 +141,9 @@ defmodule SlitherSkillsWeb.GameLive do
   defp cell_class({:snake, :body, color}),
     do: "h-5 w-5 rounded-sm sm:h-6 sm:w-6 lg:h-7 lg:w-7 #{snake_color(color)}"
 
-  defp cell_class({:snake, :head, color, true}),
-    do: "h-5 w-5 rounded-sm ring-4 ring-primary sm:h-6 sm:w-6 lg:h-7 lg:w-7 #{snake_color(color)}"
+  defp cell_class({:snake, :head, _color, true}),
+    do:
+      "h-5 w-5 rounded-sm bg-black ring-4 ring-primary dark:bg-white sm:h-6 sm:w-6 lg:h-7 lg:w-7"
 
   defp cell_class({:snake, :head, color, false}), do: cell_class({:snake, :head, color})
 
@@ -199,10 +223,19 @@ defmodule SlitherSkillsWeb.GameLive do
 
         <div
           id="game-board"
-          class="overflow-auto rounded-box border border-base-300 bg-base-300 p-3 shadow-lg outline-none focus:ring-2 focus:ring-primary sm:p-5"
+          class="relative overflow-auto rounded-box border border-base-300 bg-base-300 p-3 shadow-lg outline-none focus:ring-2 focus:ring-primary sm:p-5"
           tabindex="0"
           phx-hook="GameBoard"
         >
+          <div
+            :if={@awaiting_input}
+            class="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-base-100/75 p-6 text-center backdrop-blur-[1px]"
+          >
+            <span class="rounded-box bg-base-100/90 px-5 py-3 text-lg font-bold shadow-md sm:text-xl">
+              Hit any arrow key to start game
+            </span>
+          </div>
+
           <div
             class="mx-auto grid w-fit gap-px"
             style={"grid-template-columns: repeat(#{@game.width}, minmax(0, 1fr));"}

@@ -79,6 +79,15 @@ defmodule SlitherSkills.SnakeArena.Rooms do
     end
   end
 
+  @doc "Returns whether a player is waiting for their first direction."
+  @spec waiting_for_input(term(), term()) :: boolean()
+  def waiting_for_input(room_id, player_id) do
+    case lookup(room_id) do
+      {:ok, game_pid} -> MapSet.member?(GenServer.call(game_pid, :waiting_for_input), player_id)
+      :error -> false
+    end
+  end
+
   @doc "Returns summaries for all currently registered rooms."
   @spec list() :: [%{id: term(), state: Game.t()}]
   def list do

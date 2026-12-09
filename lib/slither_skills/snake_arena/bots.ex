@@ -50,8 +50,22 @@ defmodule SlitherSkills.SnakeArena.Bots do
   @doc "Creates a human snake in a starting position far from existing snakes."
   @spec new_human_snake(Game.t(), term(), random_fun()) :: {:ok, Snake.t()} | :error
   def new_human_snake(game, id, random_fun \\ &Enum.random/1) do
-    candidates = game |> starting_positions() |> farthest_positions(game)
+    candidates = starting_positions(game)
+    top_left_candidates = Enum.filter(candidates, &top_left_candidate?(&1, game))
+
+    candidates =
+      if top_left_candidates == [] do
+        farthest_positions(candidates, game)
+      else
+        top_left_candidates
+      end
+
     build_snake(game, id, candidates, random_fun)
+  end
+
+  defp top_left_candidate?({body, _direction}, game) do
+    {x, y} = hd(body)
+    x <= div(game.width - 1, 4) and y <= div(game.height - 1, 4)
   end
 
   defp build_snake(_game, id, candidates, random_fun) do
