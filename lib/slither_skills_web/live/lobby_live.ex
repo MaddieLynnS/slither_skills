@@ -2,6 +2,7 @@ defmodule SlitherSkillsWeb.LobbyLive do
   use SlitherSkillsWeb, :live_view
 
   alias SlitherSkills.SnakeArena.Rooms
+  alias SlitherSkillsWeb.GameBoard
 
   @refresh_interval 2_000
 
@@ -116,6 +117,8 @@ defmodule SlitherSkillsWeb.LobbyLive do
                   room.state.status
                 )}</span>
               </div>
+
+              <GameBoard.board game={room.state} compact />
 
               <div class="grid grid-cols-2 gap-3 text-sm">
                 <div class="rounded-box bg-base-100 p-3">

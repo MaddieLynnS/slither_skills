@@ -6,6 +6,7 @@ defmodule SlitherSkillsWeb.GameLive do
   alias SlitherSkills.SnakeArena.Registry
   alias SlitherSkills.SnakeArena.Rooms
   alias SlitherSkills.SnakeArena.Snake
+  alias SlitherSkillsWeb.GameBoard
 
   @impl true
   def mount(%{"id" => room_id} = params, _session, socket) do
@@ -81,7 +82,6 @@ defmodule SlitherSkillsWeb.GameLive do
 
     assign(socket,
       game: game,
-      cells: board_cells(game, player_id),
       room_missing: false,
       player_dead: player_dead
     )
@@ -107,75 +107,11 @@ defmodule SlitherSkillsWeb.GameLive do
     end
   end
 
-  defp board_cells(game, player_id) do
-    cells =
-      for y <- 0..(game.height - 1), x <- 0..(game.width - 1), into: %{} do
-        {{x, y}, :empty}
-      end
-
-    cells =
-      Enum.reduce(game.fruits, cells, fn {_id, fruit}, cells ->
-        Map.put(cells, fruit.position, {:fruit, fruit.color})
-      end)
-
-    Enum.reduce(game.snakes, cells, fn {id, snake}, cells ->
-      Enum.with_index(snake.body)
-      |> Enum.reduce(cells, fn {position, index}, cells ->
-        kind = if index == 0, do: :head, else: :body
-        Map.put(cells, position, {:snake, kind, snake.color, id == player_id})
-      end)
-    end)
-    |> Enum.sort_by(fn {{x, y}, _kind} -> {y, x} end)
-  end
-
-  defp active_head?({:snake, :head, _color, true}), do: true
-  defp active_head?(_kind), do: false
-
-  defp cell_class(:empty),
-    do: "h-5 w-5 border border-base-300/40 bg-base-100 sm:h-6 sm:w-6 lg:h-7 lg:w-7"
-
-  defp cell_class({:fruit, color}),
-    do: "h-5 w-5 rounded-full sm:h-6 sm:w-6 lg:h-7 lg:w-7 #{fruit_color(color)}"
-
-  defp cell_class({:snake, :head, color}),
-    do:
-      "h-5 w-5 rounded-sm ring-2 ring-base-content sm:h-6 sm:w-6 lg:h-7 lg:w-7 #{snake_color(color)}"
-
-  defp cell_class({:snake, :body, color}),
-    do: "h-5 w-5 rounded-sm sm:h-6 sm:w-6 lg:h-7 lg:w-7 #{snake_color(color)}"
-
-  defp cell_class({:snake, :head, _color, true}),
-    do:
-      "relative h-5 w-5 rounded-sm bg-black ring-4 ring-primary dark:bg-white sm:h-6 sm:w-6 lg:h-7 lg:w-7"
-
-  defp cell_class({:snake, :head, color, false}), do: cell_class({:snake, :head, color})
-
-  defp cell_class({:snake, :body, color, true}),
-    do: "h-5 w-5 rounded-sm ring-2 ring-primary sm:h-6 sm:w-6 lg:h-7 lg:w-7 #{snake_color(color)}"
-
-  defp cell_class({:snake, :body, color, false}), do: cell_class({:snake, :body, color})
-
   defp parse_direction("up"), do: :up
   defp parse_direction("down"), do: :down
   defp parse_direction("left"), do: :left
   defp parse_direction("right"), do: :right
   defp parse_direction(_direction), do: nil
-
-  defp snake_color(:pink), do: "bg-pink-500"
-  defp snake_color(:red), do: "bg-red-500"
-  defp snake_color(:blue), do: "bg-blue-500"
-  defp snake_color(:green), do: "bg-green-500"
-  defp snake_color(:yellow), do: "bg-yellow-400"
-  defp snake_color(:purple), do: "bg-purple-500"
-  defp snake_color(:orange), do: "bg-orange-500"
-
-  defp fruit_color(:pink), do: "bg-pink-400"
-  defp fruit_color(:red), do: "bg-red-400"
-  defp fruit_color(:blue), do: "bg-blue-400"
-  defp fruit_color(:green), do: "bg-green-400"
-  defp fruit_color(:yellow), do: "bg-yellow-300"
-  defp fruit_color(:purple), do: "bg-purple-400"
-  defp fruit_color(:orange), do: "bg-orange-400"
 
   defp status_label(:running), do: "Running"
   defp status_label(:waiting), do: "Waiting"
@@ -224,37 +160,12 @@ defmodule SlitherSkillsWeb.GameLive do
           </div>
         </div>
 
-        <div
-          id="game-board"
-          class="relative overflow-auto rounded-box border border-base-300 bg-base-300 p-3 shadow-lg outline-none focus:ring-2 focus:ring-primary sm:p-5"
-          tabindex="0"
-          phx-hook="GameBoard"
-        >
-          <div
-            :if={@awaiting_input}
-            class="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-base-100/75 p-6 text-center backdrop-blur-[1px]"
-          >
-            <span class="rounded-box bg-base-100/90 px-5 py-3 text-lg font-bold shadow-md sm:text-xl">
-              Hit any arrow key to start game
-            </span>
-          </div>
-
-          <div
-            class="mx-auto grid w-fit gap-px"
-            style={"grid-template-columns: repeat(#{@game.width}, minmax(0, 1fr));"}
-            aria-label="Snake game board"
-          >
-            <div :for={{_position, kind} <- @cells} class={cell_class(kind)}>
-              <span
-                :if={@awaiting_input and active_head?(kind)}
-                class="absolute left-1/2 top-full z-30 flex -translate-x-1/2 flex-col items-center text-sm font-black text-base-content drop-shadow-sm"
-              >
-                <span class="text-xl leading-4">↑</span>
-                <span>You</span>
-              </span>
-            </div>
-          </div>
-        </div>
+        <GameBoard.board
+          game={@game}
+          player_id={@player_id}
+          awaiting_input={@awaiting_input}
+          interactive
+        />
 
         <div class="flex flex-wrap gap-4 text-sm text-base-content/70">
           <span><span class="mr-2 inline-block h-3 w-3 rounded-sm bg-blue-500 align-middle"></span>Snake body</span>
